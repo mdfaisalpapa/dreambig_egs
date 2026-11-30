@@ -38,6 +38,12 @@
    "reqd": 0
   },
   {
+   "fieldname": "career_domain",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Career Domain"
+  },
+  {
    "fieldname": "designation",
    "fieldtype": "Small Text",
    "label": "Designation"

@@ -359,6 +359,122 @@
    "fieldname": "reason_for_goal_change",
    "fieldtype": "Small Text",
    "label": "Reason for Goal Change"
+  },
+  {
+   "fieldname": "chosen_career_domain",
+   "fieldtype": "Data",
+   "label": "Chosen Career Domain"
+  },
+  {
+   "fieldname": "assigned_career_coordinator",
+   "fieldtype": "Link",
+   "label": "Assigned Career Coordinator",
+   "options": "EGS Coordinator"
+  },
+  {
+   "fieldname": "registered_coordinator_goal",
+   "fieldtype": "Data",
+   "label": "Registered Coordinator Goal"
+  },
+  {
+   "fieldname": "chosen_career_domain_2",
+   "fieldtype": "Data",
+   "label": "Chosen Career Domain 2"
+  },
+  {
+   "fieldname": "assigned_career_coordinator_2",
+   "fieldtype": "Link",
+   "label": "Assigned Career Coordinator 2",
+   "options": "EGS Coordinator"
+  },
+  {
+   "fieldname": "registered_coordinator_goal_2",
+   "fieldtype": "Data",
+   "label": "Registered Coordinator Goal 2"
+  },
+  {
+   "fieldname": "narrow_goal_1",
+   "fieldtype": "Data",
+   "label": "Narrow Goal 1"
+  },
+  {
+   "fieldname": "narrow_goal_2",
+   "fieldtype": "Data",
+   "label": "Narrow Goal 2"
+  },
+  {
+   "default": "0",
+   "fieldname": "ap_session_registered",
+   "fieldtype": "Check",
+   "label": "AP Session Registered"
+  },
+  {
+   "fieldname": "ap_session_registration_date",
+   "fieldtype": "Datetime",
+   "label": "AP Session Registration Date"
+  },
+  {
+   "default": "0",
+   "fieldname": "success_framework_score",
+   "fieldtype": "Int",
+   "label": "Success Framework Score"
+  },
+  {
+   "default": "0",
+   "fieldname": "sf_daily_newspaper",
+   "fieldtype": "Check",
+   "label": "SF Daily Newspaper"
+  },
+  {
+   "default": "3",
+   "fieldname": "sf_routine_discipline",
+   "fieldtype": "Int",
+   "label": "SF Routine Discipline"
+  },
+  {
+   "fieldname": "sf_skill_learning",
+   "fieldtype": "Small Text",
+   "label": "SF Skill Learning"
+  },
+  {
+   "default": "0",
+   "fieldname": "sf_pyq_syllabus_reviewed",
+   "fieldtype": "Check",
+   "label": "SF PYQ Syllabus Reviewed"
+  },
+  {
+   "default": "0",
+   "fieldname": "sf_peer_forum_active",
+   "fieldtype": "Check",
+   "label": "SF Peer Forum Active"
+  },
+  {
+   "default": "3",
+   "fieldname": "sf_coordinator_clarity",
+   "fieldtype": "Int",
+   "label": "SF Coordinator Clarity"
+  },
+  {
+   "default": "3",
+   "fieldname": "sf_coordinator_discipline",
+   "fieldtype": "Int",
+   "label": "SF Coordinator Discipline"
+  },
+  {
+   "default": "3",
+   "fieldname": "sf_coordinator_mindset",
+   "fieldtype": "Int",
+   "label": "SF Coordinator Mindset"
+  },
+  {
+   "fieldname": "sf_coordinator_notes",
+   "fieldtype": "Small Text",
+   "label": "SF Coordinator Notes"
+  },
+  {
+   "fieldname": "sf_last_evaluated_date",
+   "fieldtype": "Date",
+   "label": "SF Last Evaluated Date"
   }
  ],
  "index_web_pages_for_search": 1,
