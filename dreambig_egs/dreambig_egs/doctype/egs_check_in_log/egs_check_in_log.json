@@ -49,6 +49,41 @@
    "fieldname": "next_dated_action",
    "fieldtype": "Data",
    "label": "Next Dated Action"
+  },
+  {
+   "default": "0",
+   "fieldname": "daily_newspaper",
+   "fieldtype": "Check",
+   "label": "Daily Newspaper"
+  },
+  {
+   "default": "3",
+   "fieldname": "routine_discipline",
+   "fieldtype": "Int",
+   "label": "Routine Discipline"
+  },
+  {
+   "fieldname": "skill_learning",
+   "fieldtype": "Small Text",
+   "label": "Skill Learning"
+  },
+  {
+   "default": "0",
+   "fieldname": "pyq_syllabus_reviewed",
+   "fieldtype": "Check",
+   "label": "PYQ Syllabus Reviewed"
+  },
+  {
+   "default": "0",
+   "fieldname": "peer_forum_active",
+   "fieldtype": "Check",
+   "label": "Peer Forum Active"
+  },
+  {
+   "default": "0",
+   "fieldname": "framework_self_score",
+   "fieldtype": "Int",
+   "label": "Framework Self Score"
   }
  ],
  "index_web_pages_for_search": 1,
