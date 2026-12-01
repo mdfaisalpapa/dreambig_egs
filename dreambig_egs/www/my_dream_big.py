@@ -1,6 +1,9 @@
 import frappe
 from frappe import _
-from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant import get_all_career_pathways
+from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant import (
+	get_all_career_pathways,
+	get_effective_5ds_stage,
+)
 
 no_cache = 1
 
@@ -135,16 +138,7 @@ def get_context(context):
 		)
 	context.commitments = commitments
 
-	raw_stage = student.get("current_5ds_stage")
-	# If student hasn't reached DECIDE, stage is DREAM until event check-in AND 5 goals chosen
-	if raw_stage in ("DECIDE", "DEVELOP", "DEVELOP/PREPARE", "DELIVER"):
-		active_stage = raw_stage
-	elif raw_stage == "DISCOVER":
-		active_stage = "DISCOVER"
-	elif student.get("event_status") == "Checked-In" and len(choices) >= 5:
-		active_stage = "DISCOVER"
-	else:
-		active_stage = "DREAM"
+	active_stage = get_effective_5ds_stage(student, len(choices))
 
 	context.active_stage = active_stage
 	context.effective_5ds_stage = active_stage

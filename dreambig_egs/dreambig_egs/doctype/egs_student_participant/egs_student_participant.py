@@ -108,13 +108,26 @@ class EGSStudentParticipant(Document):
 
 			event_doc = frappe.get_doc("EGS Event", self.event)
 
-			# Validate status
-			if event_doc.status != "Open for Registration":
-				frappe.throw(
-					_("Event '{0}' is not open for registration (status: {1}).").format(
-						event_doc.event_name or self.event, event_doc.status
+			# Only enforce registration open status & deadline on new registrations or when changing event
+			if self.is_new() or self.has_value_changed("event"):
+				# Validate status
+				if event_doc.status != "Open for Registration":
+					frappe.throw(
+						_("Event '{0}' is not open for registration (status: {1}).").format(
+							event_doc.event_name or self.event, event_doc.status
+						)
 					)
-				)
+
+				# Validate registration deadline
+				if event_doc.registration_deadline:
+					today_date = frappe.utils.today()
+					deadline_str = str(event_doc.registration_deadline)[:10]
+					if deadline_str < today_date:
+						frappe.throw(
+							_(
+								"The registration deadline ({0}) for event '{1}' has passed."
+							).format(deadline_str, event_doc.event_name or self.event)
+						)
 
 			# Validate matching city
 			if event_doc.city and self.city and event_doc.city != self.city:
@@ -124,17 +137,6 @@ class EGSStudentParticipant(Document):
 						" match your selected city '{2}'."
 					).format(event_doc.event_name or self.event, event_doc.city, self.city)
 				)
-
-			# Validate registration deadline
-			if event_doc.registration_deadline:
-				today_date = frappe.utils.today()
-				deadline_str = str(event_doc.registration_deadline)[:10]
-				if deadline_str < today_date:
-					frappe.throw(
-						_(
-							"The registration deadline ({0}) for event '{1}' has passed."
-						).format(deadline_str, event_doc.event_name or self.event)
-					)
 
 	def validate_phone_numbers(self):
 		ten_digit_regex = re.compile(r"^\d{10}$")
@@ -272,6 +274,50 @@ class EGSStudentParticipant(Document):
 		if getattr(self, "current_5ds_stage", None) not in ("DECIDE", "DEVELOP", "DEVELOP/PREPARE", "DELIVER"):
 			self.current_5ds_stage = target_stage
 			self.db_set("current_5ds_stage", target_stage)
+
+
+STAGE_BADGES = {
+	"DREAM": "Stage 1: DREAM",
+	"DISCOVER": "Stage 2: DISCOVER",
+	"DECIDE": "Stage 3: DECIDE",
+	"DEVELOP": "Stage 4: DEVELOP / PREPARE",
+	"DEVELOP/PREPARE": "Stage 4: DEVELOP / PREPARE",
+	"DELIVER": "Stage 5: DELIVER",
+}
+
+
+def get_effective_5ds_stage(student, choices_count: int = None) -> str:
+	"""Resolve a student's active 5Ds stage uniformly across Web Portal and Bot channels."""
+	if not student:
+		return "DREAM"
+
+	if choices_count is None:
+		stu_name = student.get("name") if isinstance(student, dict) else getattr(student, "name", None)
+		choices_count = (
+			frappe.db.count(
+				"EGS Student Career Choice",
+				{"parent": stu_name, "parenttype": "EGS Student Participant"},
+			)
+			if stu_name
+			else 0
+		)
+
+	raw_stage = (
+		student.get("current_5ds_stage") if isinstance(student, dict) else getattr(student, "current_5ds_stage", None)
+	)
+	raw_stage = (raw_stage or "").strip().upper()
+	event_status = (
+		student.get("event_status") if isinstance(student, dict) else getattr(student, "event_status", None)
+	)
+
+	if event_status != "Checked-In":
+		return "DREAM"
+
+	if raw_stage in ("DECIDE", "DEVELOP", "DEVELOP/PREPARE", "DELIVER"):
+		return raw_stage
+	if raw_stage == "DISCOVER" or choices_count >= 5:
+		return "DISCOVER"
+	return "DREAM"
 
 
 @frappe.whitelist(allow_guest=True)

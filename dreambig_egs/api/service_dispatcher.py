@@ -4,6 +4,15 @@
 import frappe
 from frappe.utils import get_url, now_datetime
 from dreambig_egs.api.utils import portal_api
+from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant import (
+    STAGE_BADGES,
+    advance_to_deliver,
+    advance_to_develop,
+    get_effective_5ds_stage,
+    revert_5ds_stage,
+    step_back_stage,
+    submit_decide_stage,
+)
 
 # 7 Thematic Clusters mapping all 42 official Dream Big brochure career pathways
 CAREER_CLUSTERS = [
@@ -208,6 +217,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             return {"title": "Student Profile", "prompt": "⚠️ No student profile found.", "options": [{"label": "🔙 Back", "value": "menu"}]}
 
         guardian_str = f"\n• *Guardian Phone:* `{student.get('guardian_phone_number')}`" if student.get("guardian_phone_number") else "\n• *Guardian Phone:* _(Missing - needed for safeguarding)_"
+        eff_stage = get_effective_5ds_stage(student)
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
 
         prompt = (
             f"👤 *Student Profile & Register Status*\n\n"
@@ -217,7 +228,7 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             f"• *Course:* {student.get('course') or 'Not specified'}\n"
             f"• *City:* {student.get('city') or 'Not specified'}\n"
             f"• *Student Mobile:* `{student.get('phone_number')}`{guardian_str}\n"
-            f"• *Active 5Ds Stage:* *{student.get('current_5ds_stage') or 'DREAM'}*\n"
+            f"• *Active 5Ds Stage:* *{stage_label}*\n"
             f"• *Orientation Attendance:* {'✅ Checked-In' if student.get('event_status') == 'Checked-In' else '⏳ Registered'}\n"
         )
         return {
@@ -225,7 +236,7 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "prompt": prompt,
             "sso_url": webapp_url,
             "options": [
-                {"label": "📱 Open PWA Dashboard", "value": "open_webapp", "url": webapp_url},
+                {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
         }
@@ -305,8 +316,42 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             ],
         }
 
+    # --- 2b. View Top 5 Career Shortlist (Stage 2: DISCOVER) ---
+    elif action_id == "view_shortlist":
+        if not student:
+            return {"title": "Career Shortlist", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        choices = frappe.get_all(
+            "EGS Student Career Choice",
+            filters={"parent": student["name"], "parenttype": "EGS Student Participant"},
+            fields=["career_pathway"],
+            order_by="idx asc",
+        )
+        shortlist_str = "\n".join([f"  {idx+1}. {c['career_pathway']}" for idx, c in enumerate(choices)]) if choices else "  _(No careers shortlisted yet)_"
+        eff_stage = get_effective_5ds_stage(student, len(choices))
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
+
+        prompt = (
+            f"📋 *Stage 2: DISCOVER — Career Shortlist*\n"
+            f"🏷️ *Current Stage:* {stage_label}\n\n"
+            f"*Your Top {len(choices)} Career Pathways:*\n{shortlist_str}\n\n"
+            f"Explore these careers with coordinators & peer forums, or finalize your 1 goal to move to **Stage 3: DECIDE**."
+        )
+        return {
+            "title": "Career Shortlist",
+            "prompt": prompt,
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "🎯 Move to Stage 3", "desc": "Finalize 1 goal -> DECIDE", "value": "advance_decide"},
+                {"label": "✏️ Edit 5 Goals", "desc": "Modify top 5 goals (Stage 1)", "value": "select_5_goals"},
+                {"label": "📋 Follow-Up Check", "desc": "Log self-assessment check-in", "value": "followup_checkin"},
+                {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
     # --- 3. Follow-Up Check-In Flow (Layer 2: Nudge & Self-Assessment) ---
-    elif action_id in ("check_in", "followup_checkin", "view_shortlist"):
+    elif action_id in ("check_in", "followup_checkin"):
         if not student:
             return {"title": "Periodic Check-In", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
 
@@ -591,8 +636,9 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                     f"Over the next few months, you will research these paths, connect with DB Domain Coordinators, and narrow down to 1–2 final goals."
                 ),
                 "options": [
-                    {"label": "📋 View Shortlist (Stage 2)", "value": "view_shortlist"},
-                    {"label": "📱 Open Dashboard WebApp", "value": "open_webapp", "url": webapp_url},
+                    {"label": "🎯 Move to Stage 3", "desc": "Finalize 1 goal -> DECIDE", "value": "advance_decide"},
+                    {"label": "📋 View Shortlist", "desc": "Inspect top 5 goals (Stage 2)", "value": "view_shortlist"},
+                    {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
                     {"label": "🔙 Back to Main Menu", "value": "menu"},
                 ],
             }
@@ -722,8 +768,113 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "options": options[:10],
         }
 
-    # --- 5. Chosen Career & Commitment (Stage 3: DECIDE) ---
-    elif action_id in ("view_commitment", "advance_decide"):
+    # --- 5. Stage 2 -> Stage 3 (DECIDE): Choose Final Goal & View Commitment ---
+    elif action_id in ("advance_decide", "choose_decide_goal") or action_id.startswith("decide_pick_"):
+        if not student:
+            return {"title": "Stage 3: DECIDE", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        choices = frappe.get_all(
+            "EGS Student Career Choice",
+            filters={"parent": student["name"], "parenttype": "EGS Student Participant"},
+            fields=["career_pathway"],
+            order_by="idx asc",
+        )
+        shortlisted = [c["career_pathway"] for c in choices if c.get("career_pathway")]
+
+        if action_id.startswith("decide_pick_"):
+            try:
+                pick_idx = int(action_id[len("decide_pick_"):].strip())
+                chosen_pathway = shortlisted[pick_idx]
+            except Exception:
+                return {
+                    "title": "Stage 3: DECIDE",
+                    "prompt": "⚠️ Invalid career choice selected. Please try again.",
+                    "options": [
+                        {"label": "🎯 Choose Final Goal", "value": "choose_decide_goal"},
+                        {"label": "🔙 Back to Main Menu", "value": "menu"},
+                    ],
+                }
+
+            vision = (student.get("personal_vision_statement") or "").strip() or (
+                f"I commit to pursuing {chosen_pathway} with discipline, integrity, and excellence."
+            )
+            promise = (student.get("a_promise_to_self") or "").strip() or vision
+            try:
+                submit_decide_stage(
+                    student_id=student["name"],
+                    token=student.get("access_token"),
+                    final_chosen_career_goal=chosen_pathway,
+                    personal_vision_statement=vision,
+                    a_promise_to_self=promise,
+                    date_of_decision=frappe.utils.today(),
+                )
+            except Exception as e:
+                return {
+                    "title": "Stage 3: DECIDE",
+                    "prompt": f"⚠️ Could not save decision: {e}",
+                    "options": [{"label": "🔙 Back to Main Menu", "value": "menu"}],
+                }
+
+            return {
+                "title": "Stage 3: DECIDE",
+                "prompt": (
+                    f"🎯 *Welcome to Stage 3: DECIDE!*\n\n"
+                    f"Congratulations, **{student.get('student_name')}**! You have locked in your target career pathway:\n\n"
+                    f"• *Final Chosen Goal:* **{chosen_pathway}**\n"
+                    f"• *Promise to Self:* _{vision}_\n\n"
+                    f"You can refine your Vision Statement in the WebApp or proceed directly to **Stage 4: DEVELOP**."
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "🚀 Move to Stage 4", "desc": "Advance to Stage 4: DEVELOP", "value": "advance_develop"},
+                    {"label": "🔄 Back to Stage 2", "desc": "Re-evaluate goal in DISCOVER", "value": "revert_discover"},
+                    {"label": "📱 Edit Vision WebApp", "value": "open_webapp", "url": webapp_url},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        eff_stage = get_effective_5ds_stage(student, len(shortlisted))
+        if action_id == "advance_decide" and student.get("final_chosen_career_goal") and eff_stage in ("DECIDE", "DEVELOP", "DEVELOP/PREPARE", "DELIVER"):
+            action_id = "view_commitment"
+        else:
+            if not shortlisted:
+                return {
+                    "title": "Stage 3: DECIDE",
+                    "prompt": "⚠️ *Shortlist Required*\n\nPlease select your 5 career goals in **Stage 1: DREAM** first before finalizing your Stage 3 decision.",
+                    "options": [
+                        {"label": "💭 Select 5 Goals", "value": "select_5_goals"},
+                        {"label": "🔙 Back to Main Menu", "value": "menu"},
+                    ],
+                }
+
+            goal_lines = "\n".join([f"  {idx+1}. {g}" for idx, g in enumerate(shortlisted)])
+            prompt = (
+                f"🎯 *Move to Stage 3: DECIDE*\n\n"
+                f"Choose **1 primary career goal** from your shortlist below to commit and advance to **Stage 3: DECIDE**:\n\n"
+                f"{goal_lines}\n\n"
+                f"_(You can also customize your Vision & Promise in the WebApp anytime.)_"
+            )
+            options = []
+            for idx, g in enumerate(shortlisted[:5]):
+                short_lbl = g[:18] + ".." if len(g) > 20 else g
+                options.append({
+                    "label": f"{idx+1}. {short_lbl}",
+                    "desc": g[:72],
+                    "value": f"decide_pick_{idx}",
+                })
+            options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
+            options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
+            options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
+
+            return {
+                "title": "Stage 3: DECIDE",
+                "prompt": prompt,
+                "sso_url": webapp_url,
+                "options": options[:10],
+            }
+
+    # --- 5b. Chosen Career & Commitment (Stage 3: DECIDE View) ---
+    if action_id == "view_commitment":
         if not student:
             return {"title": "Career Commitments", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
 
@@ -731,9 +882,12 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         vision = student.get("personal_vision_statement") or "None written yet"
         promise = student.get("a_promise_to_self") or "None recorded yet"
         date_dec = student.get("date_of_decision") or "Pending"
+        eff_stage = get_effective_5ds_stage(student)
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
 
         prompt = (
-            f"🎯 *Stage 3: DECIDE — A Promise to Self*\n\n"
+            f"🎯 *Stage 3: DECIDE — A Promise to Self*\n"
+            f"🏷️ *Current Stage:* {stage_label}\n\n"
             f"• *Target Career Pathway:* **{chosen}**\n"
             f"• *Decision Date:* {date_dec}\n"
             f"• *Personal Vision Statement:*\n  _{vision}_\n"
@@ -745,8 +899,68 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "prompt": prompt,
             "sso_url": webapp_url,
             "options": [
-                {"label": "🚀 Advance to DEVELOP", "value": "advance_develop"},
+                {"label": "🚀 Move to Stage 4", "desc": "Proceed to DEVELOP / PREPARE", "value": "advance_develop"},
+                {"label": "🔄 Back to Stage 2", "desc": "Re-evaluate goal -> DISCOVER", "value": "revert_discover"},
+                {"label": "✏️ Change Goal", "desc": "Pick another goal from shortlist", "value": "choose_decide_goal"},
                 {"label": "📱 Refine in WebApp", "value": "open_webapp", "url": webapp_url},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    # --- 5c. Return from Stage 3 (DECIDE) to Stage 2 (DISCOVER) ---
+    elif action_id == "revert_discover" or action_id.startswith("confirm_revert_discover_"):
+        if not student:
+            return {"title": "Return to DISCOVER", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        reasons = [
+            "Want to explore other shortlisted goals",
+            "Need more research and coordinator guidance",
+            "Changed career interest after reflection",
+        ]
+        if action_id.startswith("confirm_revert_discover_"):
+            try:
+                r_idx = int(action_id[len("confirm_revert_discover_"):].strip())
+                reason = reasons[r_idx]
+            except Exception:
+                reason = reasons[0]
+
+            try:
+                revert_5ds_stage(student["name"], reason, student.get("access_token"))
+            except Exception as e:
+                return {
+                    "title": "Return to DISCOVER",
+                    "prompt": f"⚠️ Could not return to Stage 2: {e}",
+                    "options": [{"label": "🔙 Back to Main Menu", "value": "menu"}],
+                }
+
+            return {
+                "title": "Returned to Stage 2",
+                "prompt": (
+                    f"🔄 *Returned to Stage 2: DISCOVER*\n\n"
+                    f"Your finalized goal lock has been cleared (`{reason}`).\n"
+                    f"You are now back in **Stage 2: DISCOVER** to explore your 5 shortlisted goals and consult coordinators."
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "📋 View Shortlist", "desc": "Inspect your 5 career goals", "value": "view_shortlist"},
+                    {"label": "🎯 Move to Stage 3", "desc": "Finalize a goal when ready", "value": "advance_decide"},
+                    {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        return {
+            "title": "Return to Stage 2",
+            "prompt": (
+                f"🔄 *Re-evaluate Goal (Return to Stage 2: DISCOVER)*\n\n"
+                f"Returning to **Stage 2: DISCOVER** clears your current locked goal (`{student.get('final_chosen_career_goal') or 'None'}`) so you can re-evaluate your options.\n\n"
+                f"Select a reason to confirm:"
+            ),
+            "options": [
+                {"label": "🔍 Explore Other Goals", "desc": reasons[0], "value": "confirm_revert_discover_0"},
+                {"label": "📚 Need More Research", "desc": reasons[1], "value": "confirm_revert_discover_1"},
+                {"label": "🔄 Changed Interest", "desc": reasons[2], "value": "confirm_revert_discover_2"},
+                {"label": "❌ Cancel", "desc": "Stay in Stage 3: DECIDE", "value": "view_commitment"},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
         }
@@ -760,18 +974,18 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             return {
                 "title": "Advance Stage",
                 "prompt": (
-                    "⚠️ *Cannot advance to DEVELOP yet!*\n\n"
-                    "You must first finalize your single target career goal and vision statement in the **DECIDE** stage before unlocking DEVELOP mentorship."
+                    "⚠️ *Cannot advance to Stage 4: DEVELOP yet!*\n\n"
+                    "You must first finalize your single target career goal in **Stage 3: DECIDE** before unlocking DEVELOP mentorship."
                 ),
                 "options": [
-                    {"label": "🎯 Finalize Decision in WebApp", "value": "open_webapp", "url": webapp_url},
+                    {"label": "🎯 Move to Stage 3", "desc": "Choose final goal now", "value": "advance_decide"},
+                    {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
                     {"label": "🔙 Back to Main Menu", "value": "menu"},
                 ],
             }
 
         try:
-            frappe.db.set_value("EGS Student Participant", student["name"], "current_5ds_stage", "DEVELOP/PREPARE")
-            frappe.db.commit()
+            advance_to_develop(student["name"], student.get("access_token"))
             prompt = (
                 f"🚀 *Welcome to Stage 4: DEVELOP / PREPARE!*\n\n"
                 f"Congratulations, **{student.get('student_name')}**! Your profile is now marked as **Mentor-Ready**.\n\n"
@@ -784,8 +998,11 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         return {
             "title": "Stage 4: DEVELOP",
             "prompt": prompt,
+            "sso_url": webapp_url,
             "options": [
-                {"label": "🤝 View Mentorship", "value": "mentorship"},
+                {"label": "🤝 View Mentorship", "desc": "Check mentor match & milestones", "value": "mentorship"},
+                {"label": "🚀 Move to Stage 5", "desc": "Advance to Stage 5: DELIVER", "value": "advance_deliver"},
+                {"label": "🔄 Back to Stage 3", "desc": "Return to DECIDE stage", "value": "step_back_decide"},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
         }
@@ -794,6 +1011,9 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
     elif action_id == "mentorship":
         if not student:
             return {"title": "Mentorship", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        eff_stage = get_effective_5ds_stage(student)
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
 
         # Query active mentorship match
         matches = frappe.get_all(
@@ -807,7 +1027,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             m = matches[0]
             mentor_doc = frappe.get_doc("EGS Mentor Profile", m["mentor_reference"])
             prompt = (
-                f"🤝 *Active Mentorship Match*\n\n"
+                f"🤝 *Stage 4: DEVELOP — Active Mentorship*\n"
+                f"🏷️ *Current Stage:* {stage_label}\n\n"
                 f"• *Mentor:* **{mentor_doc.mentor_name}**\n"
                 f"• *Organization:* {mentor_doc.organization or 'Industry Leader'}\n"
                 f"• *Designation:* {mentor_doc.designation or 'Expert'}\n"
@@ -817,7 +1038,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             )
         else:
             prompt = (
-                f"🤝 *Mentorship Matching in Progress*\n\n"
+                f"🤝 *Stage 4: DEVELOP — Mentorship Matching*\n"
+                f"🏷️ *Current Stage:* {stage_label}\n\n"
                 f"• *Field of Interest:* **{student.get('final_chosen_career_goal') or 'Under Evaluation'}**\n"
                 f"• *Match Criteria:* Rigorous interest-aligned pairing\n\n"
                 f"Our regional coordinator is matching you with an accredited mentor. You will receive an invitation once scheduled."
@@ -826,8 +1048,176 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         return {
             "title": "Mentorship Matching",
             "prompt": prompt,
+            "sso_url": webapp_url,
             "options": [
-                {"label": "📱 Open Mentorship Portal", "value": "open_webapp", "url": webapp_url},
+                {"label": "🚀 Move to Stage 5", "desc": "Advance to Stage 5: DELIVER", "value": "advance_deliver"},
+                {"label": "🔄 Back to Stage 3", "desc": "Revise goal -> Stage 3 DECIDE", "value": "step_back_decide"},
+                {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    # --- 7b. Return from Stage 4 (DEVELOP) to Stage 3 (DECIDE) ---
+    elif action_id in ("step_back_decide", "confirm_step_back_decide"):
+        if not student:
+            return {"title": "Return to DECIDE", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        if action_id == "confirm_step_back_decide":
+            try:
+                step_back_stage(student["name"], student.get("access_token"), "DECIDE")
+            except Exception as e:
+                return {
+                    "title": "Return to DECIDE",
+                    "prompt": f"⚠️ Could not return to Stage 3: {e}",
+                    "options": [{"label": "🔙 Back to Main Menu", "value": "menu"}],
+                }
+
+            return {
+                "title": "Returned to Stage 3",
+                "prompt": (
+                    f"🔄 *Returned to Stage 3: DECIDE*\n\n"
+                    f"Your active stage is now **Stage 3: DECIDE**. You can review or revise your finalized career goal (`{student.get('final_chosen_career_goal') or 'None'}`), or proceed back to DEVELOP anytime."
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "🎯 View Stage 3 Goal", "desc": "Inspect or edit Stage 3 decision", "value": "view_commitment"},
+                    {"label": "🔄 Back to Stage 2", "desc": "Return further to DISCOVER", "value": "revert_discover"},
+                    {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        return {
+            "title": "Return to Stage 3",
+            "prompt": (
+                f"🔄 *Return to Stage 3: DECIDE?*\n\n"
+                f"Stepping back from **Stage 4: DEVELOP** to **Stage 3: DECIDE** lets you revise your finalized career goal and clears Stage 4 preparation commitments.\n\n"
+                f"Tap confirm below to proceed:"
+            ),
+            "options": [
+                {"label": "✅ Yes, Back to 3", "desc": "Confirm return to Stage 3: DECIDE", "value": "confirm_step_back_decide"},
+                {"label": "❌ Cancel", "desc": "Stay in Stage 4: DEVELOP", "value": "mentorship"},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    # --- 7c. Advance from Stage 4 (DEVELOP) to Stage 5 (DELIVER) ---
+    elif action_id == "advance_deliver":
+        if not student:
+            return {"title": "Stage 5: DELIVER", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        if not student.get("final_chosen_career_goal"):
+            return {
+                "title": "Stage 5: DELIVER",
+                "prompt": "⚠️ *Cannot advance to Stage 5: DELIVER yet!*\n\nPlease finalize your career goal in **Stage 3: DECIDE** first.",
+                "options": [
+                    {"label": "🎯 Move to Stage 3", "value": "advance_decide"},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        try:
+            advance_to_deliver(student["name"], student.get("access_token"))
+            prompt = (
+                f"🏆 *Welcome to Stage 5: DELIVER!*\n\n"
+                f"Congratulations, **{student.get('student_name')}**! You have reached the **DELIVER & Flywheel** stage for:\n"
+                f"🎯 **{student.get('final_chosen_career_goal')}**\n\n"
+                f"Log your benchmark exam accomplishments and mentor junior cohorts to pay it forward!"
+            )
+        except Exception as e:
+            prompt = f"⚠️ Could not advance to Stage 5: {e}"
+
+        return {
+            "title": "Stage 5: DELIVER",
+            "prompt": prompt,
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "🏆 Accomplishments", "desc": "View Stage 5 milestones", "value": "certificates"},
+                {"label": "🔄 Back to Stage 4", "desc": "Return to Stage 4: DEVELOP", "value": "step_back_develop"},
+                {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    # --- 7d. Stage 5 Accomplishments & Flywheel (DELIVER View) ---
+    elif action_id == "certificates":
+        if not student:
+            return {"title": "Stage 5: DELIVER", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        eff_stage = get_effective_5ds_stage(student)
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
+        accomplishments = frappe.get_all(
+            "EGS Accomplishment",
+            filters={"student_reference": student["name"]},
+            fields=["accomplishment_title", "date_achieved", "category"],
+            order_by="date_achieved desc",
+            limit=5,
+        )
+        if accomplishments:
+            acc_lines = "\n".join(
+                [f"  🏅 {a.get('accomplishment_title')} ({a.get('category') or 'Milestone'})" for a in accomplishments]
+            )
+        else:
+            acc_lines = "  _(No accomplishments logged yet — add yours in the WebApp!)_"
+
+        prompt = (
+            f"🏆 *Stage 5: DELIVER — Accomplishments & Flywheel*\n"
+            f"🏷️ *Current Stage:* {stage_label}\n\n"
+            f"• *Target Pathway:* **{student.get('final_chosen_career_goal') or 'Not set'}**\n\n"
+            f"*Logged Accomplishments:*\n{acc_lines}\n\n"
+            f"🔄 *Flywheel Effect:* Help guide junior batches entering Stages 1–3."
+        )
+        return {
+            "title": "Stage 5: DELIVER",
+            "prompt": prompt,
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "🔄 Back to Stage 4", "desc": "Step back to DEVELOP stage", "value": "step_back_develop"},
+                {"label": "📱 Log in WebApp", "value": "open_webapp", "url": webapp_url},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    # --- 7e. Return from Stage 5 (DELIVER) to Stage 4 (DEVELOP) ---
+    elif action_id in ("step_back_develop", "confirm_step_back_develop"):
+        if not student:
+            return {"title": "Return to DEVELOP", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        if action_id == "confirm_step_back_develop":
+            try:
+                step_back_stage(student["name"], student.get("access_token"), "DEVELOP/PREPARE")
+            except Exception as e:
+                return {
+                    "title": "Return to DEVELOP",
+                    "prompt": f"⚠️ Could not return to Stage 4: {e}",
+                    "options": [{"label": "🔙 Back to Main Menu", "value": "menu"}],
+                }
+
+            return {
+                "title": "Returned to Stage 4",
+                "prompt": (
+                    f"🔄 *Returned to Stage 4: DEVELOP / PREPARE*\n\n"
+                    f"Your active stage is now **Stage 4: DEVELOP / PREPARE**. Continue your mentoring, milestones, and preparation."
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "🤝 View Mentorship", "desc": "Stage 4 mentor & action plan", "value": "mentorship"},
+                    {"label": "🔄 Back to Stage 3", "desc": "Return further to DECIDE", "value": "step_back_decide"},
+                    {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        return {
+            "title": "Return to Stage 4",
+            "prompt": (
+                f"🔄 *Return to Stage 4: DEVELOP?*\n\n"
+                f"Stepping back from **Stage 5: DELIVER** to **Stage 4: DEVELOP / PREPARE** will clear Stage 5 accomplishment records.\n\n"
+                f"Tap confirm below to proceed:"
+            ),
+            "options": [
+                {"label": "✅ Yes, Back to 4", "desc": "Confirm return to Stage 4: DEVELOP", "value": "confirm_step_back_develop"},
+                {"label": "❌ Cancel", "desc": "Stay in Stage 5: DELIVER", "value": "certificates"},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
         }

@@ -4,6 +4,10 @@
 import frappe
 from frappe.utils import get_url
 from dreambig_egs.api.utils import portal_api
+from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant import (
+    STAGE_BADGES,
+    get_effective_5ds_stage,
+)
 
 
 @frappe.whitelist(allow_guest=True)
@@ -125,33 +129,25 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "count": 1,
         }
 
-    stage = (student.get("current_5ds_stage") or "DREAM").upper()
     event_status = student.get("event_status") or "Registered"
     token = student.get("access_token") or ""
     stu_id = student.get("name")
     student_name = student.get("student_name") or "Student"
 
-    # Stage Badge matching Web Portal
-    stage_badges = {
-        "DREAM": "Stage 1: DREAM",
-        "DISCOVER": "Stage 2: DISCOVER",
-        "DECIDE": "Stage 3: DECIDE",
-        "DEVELOP": "Stage 4: DEVELOP / PREPARE",
-        "DEVELOP/PREPARE": "Stage 4: DEVELOP / PREPARE",
-        "DELIVER": "Stage 5: DELIVER",
-    }
-    badge = stage_badges.get(stage, f"Stage: {stage}")
+    # Fetch student's shortlisted goals count
+    saved_goals_count = frappe.db.count(
+        "EGS Student Career Choice",
+        {"parent": stu_id, "parenttype": "EGS Student Participant"}
+    )
+
+    # Use shared single source of truth matching the Web Portal
+    stage = get_effective_5ds_stage(student, saved_goals_count)
+    badge = STAGE_BADGES.get(stage, f"Stage: {stage}")
 
     welcome = (
         f"🎓 *Welcome, {student_name}!*\n"
         f"🆔 `{stu_id}` | 🏷️ *{badge}*\n\n"
         f"Select an option below to manage your Dream Big journey:"
-    )
-
-    # Fetch student's shortlisted goals count
-    saved_goals_count = frappe.db.count(
-        "EGS Student Career Choice",
-        {"parent": stu_id, "parenttype": "EGS Student Participant"}
     )
 
     options = []
@@ -194,12 +190,11 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "count": len(options),
         }
 
-    # RULE 2: If Checked-In, check 5Ds Stage & Goals
-    # Stage 1: DREAM - On-the-spot selection of 5 career goals
-    if "DREAM" in stage or saved_goals_count < 5:
+    # RULE 2: Stage 1: DREAM - On-the-spot selection of 5 career goals
+    if stage == "DREAM":
         welcome = (
             f"🎓 *Welcome, {student_name}!*\n"
-            f"🆔 `{stu_id}` | 🏷️ *Stage 1: DREAM*\n\n"
+            f"🆔 `{stu_id}` | 🏷️ *{badge}*\n\n"
             f"🎉 *Checked in to Event!*\n"
             f"You have selected *{saved_goals_count}/5* Dream Big career goals.\n"
             f"Complete your on-the-spot selection of 5 goals to advance to Stage 2: DISCOVER."
@@ -240,8 +235,8 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "count": len(options),
         }
 
-    # RULE 3: Checked-In AND 5 Goals Selected -> Stages 2 to 5
-    if "DISCOVER" in stage:
+    # RULE 3: Stage 2 to Stage 5
+    if stage == "DISCOVER":
         options.append({
             "id": "view_shortlist",
             "label": "📋 View Shortlist",
@@ -249,23 +244,41 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "action": "view_shortlist",
         })
         options.append({
+            "id": "advance_decide",
+            "label": "🎯 Move to Stage 3",
+            "desc": "Finalize 1 goal & advance to DECIDE",
+            "action": "advance_decide",
+        })
+        options.append({
+            "id": "select_5_goals",
+            "label": "✏️ Edit 5 Goals",
+            "desc": "Update top 5 choices (Stage 1)",
+            "action": "select_5_goals",
+        })
+        options.append({
             "id": "followup_checkin",
             "label": "📋 Follow-Up Check",
             "desc": "Self-assessment & progress check",
             "action": "followup_checkin",
         })
-        options.append({
-            "id": "advance_decide",
-            "label": "🎯 Finalize Goal",
-            "desc": "Declare commitment & Promise to Self",
-            "action": "advance_decide",
-        })
-    elif "DECIDE" in stage:
+    elif stage == "DECIDE":
         options.append({
             "id": "view_commitment",
             "label": "🎯 Chosen Career",
-            "desc": "Inspect single goal & vision statement",
+            "desc": "Inspect goal, vision & promise",
             "action": "view_commitment",
+        })
+        options.append({
+            "id": "advance_develop",
+            "label": "🚀 Move to Stage 4",
+            "desc": "Advance to Stage 4: DEVELOP",
+            "action": "advance_develop",
+        })
+        options.append({
+            "id": "revert_discover",
+            "label": "🔄 Back to Stage 2",
+            "desc": "Re-evaluate goal in DISCOVER",
+            "action": "revert_discover",
         })
         options.append({
             "id": "followup_checkin",
@@ -273,13 +286,7 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "desc": "Quarterly accountability review",
             "action": "followup_checkin",
         })
-        options.append({
-            "id": "advance_develop",
-            "label": "🚀 Advance to Stage 4",
-            "desc": "Unlock mentorship & prep roadmap",
-            "action": "advance_develop",
-        })
-    elif "DEVELOP" in stage:
+    elif stage in ("DEVELOP", "DEVELOP/PREPARE"):
         options.append({
             "id": "mentorship",
             "label": "🤝 Mentorship",
@@ -287,17 +294,35 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "action": "mentorship",
         })
         options.append({
+            "id": "advance_deliver",
+            "label": "🚀 Move to Stage 5",
+            "desc": "Advance to Stage 5: DELIVER",
+            "action": "advance_deliver",
+        })
+        options.append({
+            "id": "step_back_decide",
+            "label": "🔄 Back to Stage 3",
+            "desc": "Revise goal back in DECIDE",
+            "action": "step_back_decide",
+        })
+        options.append({
             "id": "followup_checkin",
             "label": "📋 Follow-Up Check",
             "desc": "Quarterly progress check",
             "action": "followup_checkin",
         })
-    elif "DELIVER" in stage:
+    elif stage == "DELIVER":
         options.append({
             "id": "certificates",
             "label": "🏆 Accomplishments",
-            "desc": "Exam success & junior mentoring",
+            "desc": "Exam success & flywheel mentoring",
             "action": "certificates",
+        })
+        options.append({
+            "id": "step_back_develop",
+            "label": "🔄 Back to Stage 4",
+            "desc": "Return to Stage 4: DEVELOP",
+            "action": "step_back_develop",
         })
         options.append({
             "id": "followup_checkin",
