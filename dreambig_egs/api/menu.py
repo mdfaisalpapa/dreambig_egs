@@ -305,6 +305,12 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "action": "revert_discover",
         })
         options.append({
+            "id": "revisit_stages",
+            "label": "📚 Revisit Stages",
+            "desc": "View previous stages (no stage change)",
+            "action": "revisit_stages",
+        })
+        options.append({
             "id": "followup_checkin",
             "label": "📋 Follow-Up Check",
             "desc": "Quarterly accountability review",
@@ -330,6 +336,12 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "action": "step_back_decide",
         })
         options.append({
+            "id": "revisit_stages",
+            "label": "📚 Revisit Stages",
+            "desc": "View previous stages (no stage change)",
+            "action": "revisit_stages",
+        })
+        options.append({
             "id": "followup_checkin",
             "label": "📋 Follow-Up Check",
             "desc": "Quarterly progress check",
@@ -347,6 +359,12 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "label": "🔄 Back to Stage 4",
             "desc": "Return to Stage 4: DEVELOP",
             "action": "step_back_develop",
+        })
+        options.append({
+            "id": "revisit_stages",
+            "label": "📚 Revisit Stages",
+            "desc": "View previous stages (no stage change)",
+            "action": "revisit_stages",
         })
         options.append({
             "id": "followup_checkin",

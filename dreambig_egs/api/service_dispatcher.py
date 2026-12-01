@@ -161,6 +161,27 @@ for cluster in CAREER_CLUSTERS:
 
 
 
+def _format_coordinator_details(coord_name: str, fallback: str = "Auto-matching in progress") -> str:
+    """Return a concise, human-readable DB Coordinator summary for bot messages."""
+    if not coord_name:
+        return fallback
+    doc = frappe.db.get_value(
+        "EGS Coordinator",
+        coord_name,
+        ["coordinator_name", "designation", "institution", "contact_number", "career_domain"],
+        as_dict=True,
+    )
+    if not doc:
+        return coord_name
+    parts = [doc.get("coordinator_name") or coord_name]
+    meta = [x for x in (doc.get("designation"), doc.get("institution")) if x]
+    if meta:
+        parts.append(" / ".join(meta))
+    if doc.get("contact_number"):
+        parts.append(f"📞 {doc.get('contact_number')}")
+    return " — ".join(parts)
+
+
 @frappe.whitelist(allow_guest=True)
 @portal_api
 def get_student_service_details(action_id: str, for_user: str = None) -> dict:
@@ -232,6 +253,7 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "toggle_", "save_", "narrow_", "advance_", "choose_", "decide_",
             "revert_", "confirm_", "step_back_", "mentorship", "certificates",
             "coordinator_help", "peer_", "online_", "reg_", "edit_", "cancel_", "open_",
+            "revisit_", "db_coordinators",
         )
         act_low = action_id.strip().lower()
         is_known_action = any(act_low == p or act_low.startswith(p) for p in known_prefixes)
@@ -335,6 +357,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             ],
         }
 
+
+
     # --- 2. Orientation Event Check-In & Meal Coupon ---
     elif action_id == "event_checkin":
         if not student:
@@ -427,16 +451,18 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
 
         narrow_str = ""
         if student.get("narrow_goal_1"):
-            n_list = [f"  ⭐ Choice 1: **{student.get('narrow_goal_1')}**"]
+            c1_str = _format_coordinator_details(student.get("assigned_career_coordinator"))
+            n_list = [f"  ⭐ Choice 1: **{student.get('narrow_goal_1')}**\n     👨‍🏫 DB Coordinator: _{c1_str}_"]
             if student.get("narrow_goal_2"):
-                n_list.append(f"  🌟 Choice 2: **{student.get('narrow_goal_2')}**")
-            narrow_str = "\n\n*Front-Runners (1–2):*\n" + "\n".join(n_list)
+                c2_str = _format_coordinator_details(student.get("assigned_career_coordinator_2"))
+                n_list.append(f"  🌟 Choice 2: **{student.get('narrow_goal_2')}**\n     👨‍🏫 DB Coordinator: _{c2_str}_")
+            narrow_str = "\n\n*Front-Runners (1–2) & DB Coordinators:*\n" + "\n".join(n_list)
 
         prompt = (
             f"📋 *Stage 2: DISCOVER — Career Shortlist*\n"
             f"🏷️ *Current Stage:* {stage_label}\n\n"
             f"*Your Top {len(choices)} Career Pathways:*\n{shortlist_str}{narrow_str}\n\n"
-            f"Narrow down to **1–2 front-runners** to auto-match Career Coordinators, or finalize your Stage 3 goal."
+            f"Narrow down to **1–2 front-runners** to auto-match DB Career Coordinators, or finalize your Stage 3 goal."
         )
         return {
             "title": "Career Shortlist",
@@ -444,6 +470,7 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "sso_url": webapp_url,
             "options": [
                 {"label": "🎯 Narrow 1-2 Goals", "desc": "Pick 1-2 front-runners & match mentor", "value": "narrow_goals"},
+                {"label": "👨‍🏫 DB Coordinators", "desc": "View assigned DB Career Coordinators", "value": "db_coordinators"},
                 {"label": "🤝 Peer Forums", "desc": "Domain groups & study circles", "value": "peer_forums"},
                 {"label": "📡 Online Sessions", "desc": "APSWB Sunday sessions & links", "value": "online_sessions"},
                 {"label": "🎯 Move to Stage 3", "desc": "Finalize goal -> DECIDE", "value": "advance_decide"},
@@ -453,6 +480,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
         }
+
+
 
     # --- 2c. Narrow 5 Goals to 1-2 Front-Runners & Auto-Match Coordinators (Stage 2: DISCOVER) ---
     elif action_id in ("narrow_goals", "save_narrow_bot") or action_id.startswith("toggle_narrow_"):
@@ -514,7 +543,11 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 g1 = front_runners[0] if len(front_runners) >= 1 else None
                 g2 = front_runners[1] if len(front_runners) >= 2 else None
                 if g1:
-                    save_narrowed_goals(student["name"], student.get("access_token"), g1, g2)
+                    res = save_narrowed_goals(student["name"], student.get("access_token"), g1, g2)
+                    student["narrow_goal_1"] = res.get("narrow_goal_1")
+                    student["narrow_goal_2"] = res.get("narrow_goal_2")
+                    student["assigned_career_coordinator"] = res.get("coordinator_1")
+                    student["assigned_career_coordinator_2"] = res.get("coordinator_2")
                 else:
                     frappe.db.set_value(
                         "EGS Student Participant",
@@ -531,6 +564,10 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                         },
                     )
                     frappe.db.commit()
+                    student["narrow_goal_1"] = None
+                    student["narrow_goal_2"] = None
+                    student["assigned_career_coordinator"] = None
+                    student["assigned_career_coordinator_2"] = None
 
         if action_id == "save_narrow_bot":
             if not front_runners:
@@ -548,11 +585,11 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 front_runners[0],
                 front_runners[1] if len(front_runners) > 1 else None,
             )
-            c1 = res.get("coordinator_1") or "Auto-matching in progress"
-            c2 = res.get("coordinator_2")
-            coord_lines = f"• *Choice 1:* **{res.get('narrow_goal_1')}**\n  👨‍🏫 Coordinator: _{c1}_"
+            c1 = _format_coordinator_details(res.get("coordinator_1"))
+            c2 = _format_coordinator_details(res.get("coordinator_2"))
+            coord_lines = f"• *Choice 1:* **{res.get('narrow_goal_1')}**\n  👨‍🏫 DB Coordinator: _{c1}_"
             if res.get("narrow_goal_2"):
-                coord_lines += f"\n• *Choice 2:* **{res.get('narrow_goal_2')}**\n  👨‍🏫 Coordinator: _{c2 or 'Auto-matching in progress'}_"
+                coord_lines += f"\n• *Choice 2:* **{res.get('narrow_goal_2')}**\n  👨‍🏫 DB Coordinator: _{c2}_"
 
             return {
                 "title": "Front-Runners Saved",
@@ -570,16 +607,32 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 ],
             }
 
+        # Ensure DB Coordinators are auto-matched whenever front-runners exist
+        if front_runners and (
+            not student.get("assigned_career_coordinator")
+            or (len(front_runners) >= 2 and not student.get("assigned_career_coordinator_2"))
+        ):
+            res = save_narrowed_goals(
+                student["name"],
+                student.get("access_token"),
+                front_runners[0],
+                front_runners[1] if len(front_runners) > 1 else None,
+            )
+            student["assigned_career_coordinator"] = res.get("coordinator_1")
+            student["assigned_career_coordinator_2"] = res.get("coordinator_2")
+
         sel_lines = []
         if len(front_runners) >= 1:
-            sel_lines.append(f"  ⭐ Choice 1: {front_runners[0]}")
+            c1_str = _format_coordinator_details(student.get("assigned_career_coordinator"))
+            sel_lines.append(f"  ⭐ Choice 1: {front_runners[0]}\n     👨‍🏫 DB Coordinator: _{c1_str}_")
         if len(front_runners) >= 2:
-            sel_lines.append(f"  🌟 Choice 2: {front_runners[1]}")
+            c2_str = _format_coordinator_details(student.get("assigned_career_coordinator_2"))
+            sel_lines.append(f"  🌟 Choice 2: {front_runners[1]}\n     👨‍🏫 DB Coordinator: _{c2_str}_")
         sel_display = "\n".join(sel_lines) if sel_lines else "  _(None selected yet — pick 1 or 2 below)_"
 
         prompt = (
             f"🎯 *Stage 2: DISCOVER — Narrow to 1–2 Front-Runners*\n\n"
-            f"Select **1 or 2 primary goals** from your 5 choices to pair with Career Coordinators:\n\n"
+            f"Select **1 or 2 primary goals** from your 5 choices to auto-match DB Career Coordinators:\n\n"
             f"*Selected ({len(front_runners)}/2):*\n{sel_display}"
         )
         options = []
@@ -605,6 +658,220 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "prompt": prompt,
             "sso_url": webapp_url,
             "options": options[:10],
+        }
+
+    # --- 2c-ii. Assigned DB Career Coordinators (Stage 2: DISCOVER) ---
+    elif action_id == "db_coordinators":
+        if not student:
+            return {"title": "DB Coordinators", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        g1 = student.get("narrow_goal_1")
+        g2 = student.get("narrow_goal_2")
+        if g1 and (
+            not student.get("assigned_career_coordinator")
+            or (g2 and not student.get("assigned_career_coordinator_2"))
+        ):
+            res = save_narrowed_goals(student["name"], student.get("access_token"), g1, g2)
+            student["assigned_career_coordinator"] = res.get("coordinator_1")
+            student["assigned_career_coordinator_2"] = res.get("coordinator_2")
+
+        if not g1:
+            prompt = (
+                "👨‍🏫 *DB Career Coordinators*\n\n"
+                "You haven't selected your **1–2 front-runner goals** yet.\n"
+                "Tap **Narrow 1-2 Goals** below to pick up to 2 front-runners and auto-match your DB Career Coordinators!"
+            )
+        else:
+            c1_str = _format_coordinator_details(student.get("assigned_career_coordinator"))
+            lines = [f"• *Choice 1:* **{g1}**\n  👨‍🏫 Coordinator: _{c1_str}_"]
+            if g2:
+                c2_str = _format_coordinator_details(student.get("assigned_career_coordinator_2"))
+                lines.append(f"• *Choice 2:* **{g2}**\n  👨‍🏫 Coordinator: _{c2_str}_")
+            prompt = (
+                "👨‍🏫 *Assigned DB Career Coordinators*\n\n"
+                + "\n\n".join(lines)
+                + "\n\nReach out to your domain coordinators for guidance on your front-runner pathways."
+            )
+
+        return {
+            "title": "DB Career Coordinators",
+            "prompt": prompt,
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "🎯 Narrow 1-2 Goals", "desc": "Edit front-runners & re-match", "value": "narrow_goals"},
+                {"label": "📋 View Shortlist", "desc": "Return to Stage 2 shortlist", "value": "view_shortlist"},
+                {"label": "🤝 Peer Forums", "desc": "Domain groups & study circles", "value": "peer_forums"},
+                {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    # --- 2c-iii. Revisit Previous Stages (Read / Browse without Changing Active Stage) ---
+    elif action_id == "revisit_stages":
+        if not student:
+            return {"title": "Revisit Stages", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        eff_stage = get_effective_5ds_stage(student)
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
+        stage_order = {
+            "DREAM": 1,
+            "DISCOVER": 2,
+            "DECIDE": 3,
+            "DEVELOP": 4,
+            "DEVELOP/PREPARE": 4,
+            "DELIVER": 5,
+        }
+        cur_num = stage_order.get(eff_stage, 1)
+
+        options = []
+        if cur_num >= 2:
+            options.append({"label": "💭 Stage 1: DREAM", "desc": "View/edit your 5 career goals", "value": "revisit_stage_dream"})
+        if cur_num >= 3:
+            options.append({"label": "🔍 Stage 2: DISCOVER", "desc": "Shortlist, coordinators, forums & sessions", "value": "revisit_stage_discover"})
+        if cur_num >= 4:
+            options.append({"label": "🎯 Stage 3: DECIDE", "desc": "Chosen goal, vision & promise to self", "value": "revisit_stage_decide"})
+        if cur_num >= 5:
+            options.append({"label": "🚀 Stage 4: DEVELOP", "desc": "Mentorship & action plan", "value": "revisit_stage_develop"})
+
+        options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
+        options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
+
+        return {
+            "title": "Revisit Previous Stages",
+            "prompt": (
+                f"📚 *Revisit Previous 5Ds Stages*\n"
+                f"🏷️ *Your Active Stage:* {stage_label}\n\n"
+                f"Select any earlier stage below to view or review its details **without moving out of your current stage**:"
+            ),
+            "sso_url": webapp_url,
+            "options": options,
+        }
+
+    elif action_id == "revisit_stage_dream":
+        if not student:
+            return {"title": "Stage 1: DREAM", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        choices = frappe.get_all(
+            "EGS Student Career Choice",
+            filters={"parent": student["name"], "parenttype": "EGS Student Participant"},
+            fields=["career_pathway"],
+            order_by="idx asc",
+        )
+        eff_stage = get_effective_5ds_stage(student, len(choices))
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
+        goal_list = "\n".join([f"  {idx+1}. {c['career_pathway']}" for idx, c in enumerate(choices)]) if choices else "  _(No career goals selected yet)_"
+
+        return {
+            "title": "Revisit Stage 1: DREAM",
+            "prompt": (
+                f"💭 *Stage 1: DREAM (Revisit View)*\n"
+                f"🏷️ *Active Stage (Unchanged):* {stage_label}\n\n"
+                f"*Your 5 DREAM BIG Career Goals ({len(choices)}/5):*\n{goal_list}\n\n"
+                f"Viewing this stage does not change your active stage."
+            ),
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "✏️ Edit 5 Goals", "desc": "Update your 5 shortlisted goals", "value": "select_5_goals"},
+                {"label": "📚 Revisit Stages", "desc": "Pick another stage to view", "value": "revisit_stages"},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    elif action_id == "revisit_stage_discover":
+        if not student:
+            return {"title": "Stage 2: DISCOVER", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        choices = frappe.get_all(
+            "EGS Student Career Choice",
+            filters={"parent": student["name"], "parenttype": "EGS Student Participant"},
+            fields=["career_pathway"],
+            order_by="idx asc",
+        )
+        eff_stage = get_effective_5ds_stage(student, len(choices))
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
+        shortlist_str = "\n".join([f"  {idx+1}. {c['career_pathway']}" for idx, c in enumerate(choices)]) if choices else "  _(None shortlisted)_"
+
+        narrow_str = ""
+        if student.get("narrow_goal_1"):
+            c1_str = _format_coordinator_details(student.get("assigned_career_coordinator"))
+            n_list = [f"  ⭐ Choice 1: **{student.get('narrow_goal_1')}**\n     👨‍🏫 DB Coordinator: _{c1_str}_"]
+            if student.get("narrow_goal_2"):
+                c2_str = _format_coordinator_details(student.get("assigned_career_coordinator_2"))
+                n_list.append(f"  🌟 Choice 2: **{student.get('narrow_goal_2')}**\n     👨‍🏫 DB Coordinator: _{c2_str}_")
+            narrow_str = "\n\n*Front-Runners & DB Coordinators:*\n" + "\n".join(n_list)
+
+        return {
+            "title": "Revisit Stage 2: DISCOVER",
+            "prompt": (
+                f"🔍 *Stage 2: DISCOVER (Revisit View)*\n"
+                f"🏷️ *Active Stage (Unchanged):* {stage_label}\n\n"
+                f"*Top {len(choices)} Shortlist:*\n{shortlist_str}{narrow_str}\n\n"
+                f"Browse your shortlist, DB Coordinators, peer forums, or Sunday online sessions without changing your active stage:"
+            ),
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "🎯 Narrow 1-2 Goals", "desc": "View/edit 1-2 front-runners", "value": "narrow_goals"},
+                {"label": "👨‍🏫 DB Coordinators", "desc": "View assigned DB Coordinators", "value": "db_coordinators"},
+                {"label": "🤝 Peer Forums", "desc": "Domain groups & study circles", "value": "peer_forums"},
+                {"label": "📡 Online Sessions", "desc": "APSWB Sunday sessions & links", "value": "online_sessions"},
+                {"label": "📚 Revisit Stages", "desc": "Pick another stage to view", "value": "revisit_stages"},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    elif action_id == "revisit_stage_decide":
+        if not student:
+            return {"title": "Stage 3: DECIDE", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        chosen = student.get("final_chosen_career_goal") or "None locked in yet"
+        vision = student.get("personal_vision_statement") or "None written yet"
+        promise = student.get("a_promise_to_self") or "None recorded yet"
+        date_dec = student.get("date_of_decision") or "Pending"
+        eff_stage = get_effective_5ds_stage(student)
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
+
+        return {
+            "title": "Revisit Stage 3: DECIDE",
+            "prompt": (
+                f"🎯 *Stage 3: DECIDE (Revisit View)*\n"
+                f"🏷️ *Active Stage (Unchanged):* {stage_label}\n\n"
+                f"• *Target Career Pathway:* **{chosen}**\n"
+                f"• *Decision Date:* {date_dec}\n"
+                f"• *Personal Vision Statement:*\n  _{vision}_\n"
+                f"• *Promise to Self:*\n  _{promise}_"
+            ),
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "✍️ Vision & Promise", "desc": "Update Vision & Promise to Self", "value": "edit_vision_promise"},
+                {"label": "📚 Revisit Stages", "desc": "Pick another stage to view", "value": "revisit_stages"},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    elif action_id == "revisit_stage_develop":
+        if not student:
+            return {"title": "Stage 4: DEVELOP", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        eff_stage = get_effective_5ds_stage(student)
+        stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
+        chosen = student.get("final_chosen_career_goal") or "Your Career Goal"
+        c1_str = _format_coordinator_details(student.get("assigned_career_coordinator"))
+
+        return {
+            "title": "Revisit Stage 4: DEVELOP",
+            "prompt": (
+                f"🚀 *Stage 4: DEVELOP (Revisit View)*\n"
+                f"🏷️ *Active Stage (Unchanged):* {stage_label}\n\n"
+                f"• *Target Career Pathway:* **{chosen}**\n"
+                f"• *DB Coordinator:* _{c1_str}_\n\n"
+                f"Tap *Mentorship* for full mentor match details, or return to another stage:"
+            ),
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "🤝 Mentorship", "desc": "Full mentor match & milestones", "value": "mentorship"},
+                {"label": "📚 Revisit Stages", "desc": "Pick another stage to view", "value": "revisit_stages"},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
         }
 
     # --- 2d. Peer Forums & Circles (Stage 2: DISCOVER) ---
@@ -948,6 +1215,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             ],
         }
 
+
+
     # --- 4b. Stage 1 / Stage 2 Goal Selection (3-Level Drill-Down matching Web Portal) ---
     # Level 1: Employer / Employee Category
     # Level 2: Sub-Categories (career_group) under chosen Category
@@ -1067,9 +1336,11 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                     ],
                 }
 
-            # Advance to Stage 2: DISCOVER
-            frappe.db.set_value("EGS Student Participant", student["name"], "current_5ds_stage", "DISCOVER")
-            frappe.db.commit()
+            # Advance to Stage 2: DISCOVER only if not already in a later stage
+            eff_stage_now = get_effective_5ds_stage(student, len(selected_goals))
+            if eff_stage_now in ("DREAM", "EVENT_CHECKED_IN", None, ""):
+                frappe.db.set_value("EGS Student Participant", student["name"], "current_5ds_stage", "DISCOVER")
+                frappe.db.commit()
 
             return {
                 "title": "Stage 1 Complete: DREAM",
@@ -1685,6 +1956,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             ],
         }
 
+
+
     # --- 7b. Return from Stage 4 (DEVELOP) to Stage 3 (DECIDE) ---
     elif action_id in ("step_back_decide", "confirm_step_back_decide"):
         if not student:
@@ -1766,6 +2039,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
         }
+
+
 
     # --- 7d. Stage 5 Accomplishments & Flywheel (DELIVER View) ---
     elif action_id == "certificates":
