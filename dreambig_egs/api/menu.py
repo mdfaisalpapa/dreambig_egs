@@ -268,10 +268,10 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "action": "advance_decide",
         })
         options.append({
-            "id": "select_5_goals",
-            "label": "✏️ Edit 5 Goals",
-            "desc": "Update top 5 choices (Stage 1)",
-            "action": "select_5_goals",
+            "id": "revisit_stages",
+            "label": "📚 Revisit Stages",
+            "desc": "View Stage 1: DREAM (read-only)",
+            "action": "revisit_stages",
         })
         options.append({
             "id": "followup_checkin",
