@@ -5,6 +5,113 @@ import frappe
 from frappe.utils import get_url, now_datetime
 from dreambig_egs.api.utils import portal_api
 
+# 7 Thematic Clusters mapping all 42 official Dream Big brochure career pathways
+CAREER_CLUSTERS = [
+    {
+        "id": "GOVT",
+        "title": "Civil Services & Govt",
+        "icon": "🏛️",
+        "pathways": [
+            "Honest & effective-IAS/IPS/IFS/Central Civil Services",
+            "Indian Forest/Economic/Engg./Statistical Service",
+            "Judges in Supreme Court & High Court/Attorney General of India",
+            "Chief of Defence Staff/Army Staff/Air Staff/Naval Staff",
+            "Political Leadership: Honest Politicians",
+            "All India Council for Technical Education (AICTE)",
+            "University Grants Commission (UGC)",
+            "National Medical Commission (NMC)",
+            "Indian Council of Medical Research (ICMR)",
+            "Indian Council of Agricultural Research (ICAR)",
+            "Chairman, ISRO/DRDO",
+            "Director General, CSIR-Council of Scientific and Industrial Research",
+        ],
+    },
+    {
+        "id": "BIZ_TECH",
+        "title": "Startups & Big Tech",
+        "icon": "🚀",
+        "pathways": [
+            "AI, Data Science, Quantum Tech, Biotech, Bioengineering, Robotics",
+            "Foundation Model & Generative Biology Startups",
+            "Unicorn Companies",
+            "Deep-tech Manufacturing/ Big Tech like company",
+            "E-commerce portals & Supply Chain Management",
+        ],
+    },
+    {
+        "id": "FINANCE",
+        "title": "Banking, Finance & PE",
+        "icon": "📈",
+        "pathways": [
+            "Governor, Reserve Bank of India",
+            "Chairman/Heads of All India Financial Institutions-NABARD, SIDBI, etc.",
+            "CMDs of Public Sector/Private Banks",
+            "Global Investment Banks/Asset Management",
+            "Private Equity & Venture Capital Firms",
+            "Chief Finance Officers of Top Global Companies",
+        ],
+    },
+    {
+        "id": "LAW_CORP",
+        "title": "Law, Corp & Consulting",
+        "icon": "⚖️",
+        "pathways": [
+            "Top firms of India - Law / Chartered Accountancy",
+            "Global CEOs/CTOs/COOs of Top Companies of the World",
+            "Honest Top Doctors/Engineers/Architects/Lawyers in leadership roles",
+            "Strategy & Management Consulting Firms",
+            "Policy Think Tanks",
+            "Legal Clinics / Legal Aid/Human Rights programmes",
+        ],
+    },
+    {
+        "id": "ACAD_RES",
+        "title": "Academia & Science",
+        "icon": "🔬",
+        "pathways": [
+            "Nobel Laureates",
+            "World's Top Scientists & Vigyan Ratna Awardees",
+            "Professors in Top Ranking Global Universities",
+            "Vice-Chancellors of Central, State & Private Universities",
+        ],
+    },
+    {
+        "id": "INST_SOC",
+        "title": "Healthcare & Social",
+        "icon": "🏥",
+        "pathways": [
+            "Opening of World-Class Hospitals/Healthcare",
+            "Opening of World-class Schools, Colleges, Universities",
+            "State/National level Civil Society/NGO for Education, Health, Women's Rights",
+            "Organisation to channelize Zakat at District and State level",
+            "Global Islamic scholarship with modern education/science",
+        ],
+    },
+    {
+        "id": "ARTS_GLOBAL",
+        "title": "Media, Sports & UN",
+        "icon": "🌐",
+        "pathways": [
+            "Opening of World-Class Media outlets",
+            "Top Creative Artists / Authors / Futurists",
+            "Nationally/Internationally Acclaimed Sports persons",
+            "Heads of World Bank, IMF, UNICEF, UNESCO, WHO",
+        ],
+    },
+]
+
+# Quick lookup dicts
+CLUSTER_BY_ID = {c["id"]: c for c in CAREER_CLUSTERS}
+KEY_TO_PATHWAY = {}
+PATHWAY_TO_KEY = {}
+for cluster in CAREER_CLUSTERS:
+    cid = cluster["id"]
+    for pidx, p_name in enumerate(cluster["pathways"]):
+        pkey = f"{cid}_{pidx}"
+        KEY_TO_PATHWAY[pkey] = p_name
+        PATHWAY_TO_KEY[p_name] = pkey
+
+
 
 @frappe.whitelist(allow_guest=True)
 @portal_api
@@ -379,12 +486,16 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             ],
         }
 
-    # --- 4. Stage 1: DREAM - Select 5 Career Goals ---
-    elif action_id.startswith("select_5_goals") or action_id.startswith("toggle_goal_") or action_id == "save_5_goals" or action_id.startswith("grp_"):
+    # --- 4. Stage 1: DREAM - Select 5 Career Goals (2-Tier Hierarchical Drill-Down) ---
+    elif (
+        action_id.startswith("select_5_goals")
+        or action_id.startswith("cluster_")
+        or action_id.startswith("toggle_goal_")
+        or action_id == "save_5_goals"
+        or action_id.startswith("grp_")
+    ):
         if not student:
             return {"title": "Select 5 Goals", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
-
-        from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant import get_all_career_pathways
 
         # Current shortlisted goals
         current_choices = frappe.get_all(
@@ -395,28 +506,40 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         )
         selected_goals = [c["career_pathway"] for c in current_choices]
 
-        # Handle toggle action if triggered
+        active_cluster_id = None
+
+        # 4.1 Handle toggle action if triggered
         if action_id.startswith("toggle_goal_"):
             goal_key = action_id[len("toggle_goal_"):].strip()
-            # Match goal_key to actual pathway name
-            matching = frappe.get_all("EGS Career Pathway", filters={"name": ["like", f"%{goal_key}%"]}, limit=1)
-            target_goal = matching[0].name if matching else goal_key
+            # Determine active cluster from key if format is CLUSTER_PIDX (e.g. GOVT_0)
+            if "_" in goal_key:
+                potential_cid = goal_key.split("_")[0]
+                if potential_cid in CLUSTER_BY_ID:
+                    active_cluster_id = potential_cid
+
+            target_goal = KEY_TO_PATHWAY.get(goal_key)
+            if not target_goal:
+                # Fallback to DB query
+                matching = frappe.get_all("EGS Career Pathway", filters={"name": ["like", f"%{goal_key}%"]}, limit=1)
+                target_goal = matching[0].name if matching else goal_key
 
             if target_goal in selected_goals:
                 selected_goals.remove(target_goal)
             else:
                 if len(selected_goals) >= 5:
+                    shortlist_display = "\n".join([f"  ✅ {idx+1}. {g}" for idx, g in enumerate(selected_goals)])
+                    back_val = f"cluster_{active_cluster_id}" if active_cluster_id else "select_5_goals"
                     return {
                         "title": "Stage 1: DREAM",
                         "prompt": (
                             f"⚠️ *Goal Limit Reached (5/5)*\n\n"
-                            f"You have already shortlisted 5 career goals:\n"
-                            + "\n".join([f"  {idx+1}. {g}" for idx, g in enumerate(selected_goals)])
-                            + "\n\nTap *Save 5 Goals* or remove a goal before adding another."
+                            f"You have already shortlisted 5 career goals:\n{shortlist_display}\n\n"
+                            f"Tap *Save 5 Goals* below or remove an existing goal before adding another."
                         ),
                         "options": [
                             {"label": "💾 Save 5 Goals & Complete DREAM", "value": "save_5_goals"},
-                            {"label": "📋 View/Edit Goals", "value": "select_5_goals"},
+                            {"label": "🔙 Back to Pathways", "value": back_val},
+                            {"label": "📂 View All Categories", "value": "select_5_goals"},
                             {"label": "🔙 Back to Main Menu", "value": "menu"},
                         ],
                     }
@@ -435,20 +558,21 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 }).insert(ignore_permissions=True)
             frappe.db.commit()
 
-        # Handle Save 5 Goals finalization
+        # 4.2 Handle Save 5 Goals finalization
         if action_id == "save_5_goals":
             if len(selected_goals) < 5:
+                shortlist_display = "\n".join([f"  ✅ {idx+1}. {g}" for idx, g in enumerate(selected_goals)]) if selected_goals else "  _(None selected yet)_"
                 return {
                     "title": "Stage 1: DREAM",
                     "prompt": (
                         f"⚠️ *Incomplete Shortlist ({len(selected_goals)}/5)*\n\n"
-                        f"Please select exactly 5 goals from the pathways list before saving.\n"
-                        f"Current selections:\n"
-                        + "\n".join([f"  {idx+1}. {g}" for idx, g in enumerate(selected_goals)])
+                        f"Please select exactly 5 goals from the categories before saving.\n\n"
+                        f"*Current selections:*\n{shortlist_display}\n\n"
+                        f"Choose your remaining {5 - len(selected_goals)} goal(s) below:"
                     ),
                     "options": [
-                        {"label": "💭 Continue Selecting Goals", "value": "select_5_goals"},
-                        {"label": "📱 Select in WebApp (Easy)", "value": "open_webapp", "url": webapp_url},
+                        {"label": "📂 Browse Career Categories", "value": "select_5_goals"},
+                        {"label": "📱 Select in WebApp (Easy Checklist)", "value": "open_webapp", "url": webapp_url},
                         {"label": "🔙 Back to Main Menu", "value": "menu"},
                     ],
                 }
@@ -473,48 +597,101 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 ],
             }
 
-        # Show Category / Group Browse or Selected Summary
-        all_paths = get_all_career_pathways()
+        # 4.3 Drill-Down Level 2: List Pathways within a specific Cluster
+        if action_id.startswith("cluster_") or active_cluster_id:
+            cid = active_cluster_id or action_id[len("cluster_"):].strip()
+            # Support page index if cluster has more pathways than fit in one screen (e.g. cluster_GOVT_p2)
+            page = 1
+            if "_p" in cid:
+                parts = cid.split("_p")
+                cid = parts[0]
+                try:
+                    page = int(parts[1])
+                except Exception:
+                    page = 1
+
+            cluster = CLUSTER_BY_ID.get(cid)
+            if cluster:
+                # Count selected pathways in this cluster
+                cluster_pathways = cluster["pathways"]
+                sel_in_cluster = [p for p in cluster_pathways if p in selected_goals]
+
+                # Pagination: show up to 6 pathways per page so navigation buttons fit comfortably
+                per_page = 6
+                total_pages = (len(cluster_pathways) + per_page - 1) // per_page
+                start_idx = (page - 1) * per_page
+                page_pathways = cluster_pathways[start_idx : start_idx + per_page]
+
+                page_indicator = f" (Page {page}/{total_pages})" if total_pages > 1 else ""
+                prompt = (
+                    f"{cluster['icon']} *{cluster['title']}*{page_indicator}\n\n"
+                    f"Selected in this Category: **{len(sel_in_cluster)}** | Overall Shortlist: **{len(selected_goals)}/5**\n\n"
+                    f"Tap any pathway below to toggle **✅ Add** or **❌ Remove**:"
+                )
+
+                options = []
+                # If 5 goals already selected, offer immediate Save at the top
+                if len(selected_goals) == 5:
+                    options.append({"label": "💾 Save 5 Goals & Complete", "value": "save_5_goals"})
+
+                for p_name in page_pathways:
+                    pkey = PATHWAY_TO_KEY.get(p_name, p_name[:15].strip())
+                    is_sel = p_name in selected_goals
+                    prefix = "✅ " if is_sel else "➕ "
+                    short_lbl = p_name[:24] + ".." if len(p_name) > 26 else p_name
+                    options.append({
+                        "label": f"{prefix}{short_lbl}",
+                        "value": f"toggle_goal_{pkey}",
+                    })
+
+                # Pagination button if multiple pages
+                if total_pages > 1:
+                    next_page = 1 if page >= total_pages else page + 1
+                    options.append({
+                        "label": f"➡️ More in this Category ({next_page}/{total_pages})",
+                        "value": f"cluster_{cid}_p{next_page}",
+                    })
+
+                options.append({"label": "🔙 All Categories", "value": "select_5_goals"})
+                if len(selected_goals) == 5 and not any(o.get("value") == "save_5_goals" for o in options):
+                    options.append({"label": "💾 Save 5 Goals", "value": "save_5_goals"})
+                options.append({"label": "📱 Open WebApp Checklist", "value": "open_webapp", "url": webapp_url})
+
+                return {
+                    "title": f"{cluster['icon']} {cluster['title']}",
+                    "prompt": prompt,
+                    "sso_url": webapp_url,
+                    "options": options[:10],
+                }
+
+        # 4.4 Drill-Down Level 1: Category / Cluster Overview (Default)
         shortlist_display = "\n".join([f"  ✅ {idx+1}. {g}" for idx, g in enumerate(selected_goals)]) if selected_goals else "  _(No goals shortlisted yet)_"
 
         prompt = (
-            f"💭 *Stage 1: DREAM — On-the-spot Goal Selection*\n\n"
-            f"Shortlist exactly **5 Career Goals** representing your highest aspirations.\n\n"
+            f"💭 *Stage 1: DREAM — Select 5 Career Goals*\n\n"
+            f"Select exactly **5 Career Goals** from 7 career categories covering all 42 official pathways.\n\n"
             f"*Current Shortlist ({len(selected_goals)}/5):*\n{shortlist_display}\n\n"
-            f"You can choose career goals below or tap *Open WebApp* for the 1-click checklist:"
+            f"Choose a category below to explore and pick pathways:"
         )
 
         options = []
         if len(selected_goals) == 5:
-            options.append({"label": "💾 Save & Advance to DISCOVER", "value": "save_5_goals"})
+            options.append({"label": "💾 Save 5 Goals & Advance", "value": "save_5_goals"})
 
-        options.append({"label": "📱 Open WebApp Checklist (Fast)", "value": "open_webapp", "url": webapp_url})
-
-        # Offer quick popular career pathway options
-        sample_pathways = [
-            "Honest & effective-IAS/IPS/IFS/Central Civil Services",
-            "Judges in Supreme Court & High Court/Attorney General of India",
-            "AI, Data Science, Quantum Tech, Biotech, Bioengineering, Robotics",
-            "Global CEOs/CTOs/COOs of Top Companies of the World",
-            "Nobel Laureates",
-            "Unicorn Companies",
-            "Professors in Top Ranking Global Universities",
-            "Top firms of India - Law / Chartered Accountancy",
-        ]
-        for p in sample_pathways:
-            is_sel = p in selected_goals
-            prefix = "❌ Remove: " if is_sel else "➕ Add: "
-            short_lbl = p[:25] + "..." if len(p) > 28 else p
-            short_key = p[:15].strip()
+        # List all 7 Categories with live selection counts
+        for c in CAREER_CLUSTERS:
+            count_in_c = sum(1 for p in c["pathways"] if p in selected_goals)
+            count_badge = f" ({count_in_c})" if count_in_c > 0 else ""
             options.append({
-                "label": f"{prefix}{short_lbl}",
-                "value": f"toggle_goal_{short_key}",
+                "label": f"{c['icon']} {c['title']}{count_badge}",
+                "value": f"cluster_{c['id']}",
             })
 
+        options.append({"label": "📱 Open WebApp Checklist", "value": "open_webapp", "url": webapp_url})
         options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
 
         return {
-            "title": "Stage 1: DREAM",
+            "title": "Stage 1: DREAM Goals",
             "prompt": prompt,
             "sso_url": webapp_url,
             "options": options[:10],
