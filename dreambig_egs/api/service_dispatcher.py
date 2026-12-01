@@ -1140,35 +1140,55 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
 
             n1 = student.get("narrow_goal_1")
             n2 = student.get("narrow_goal_2")
-            front_banner = ""
-            if n1:
-                front_banner = f"*Your Front-Runners:*\n  ⭐ {n1}"
-                if n2:
-                    front_banner += f"\n  🌟 {n2}"
-                front_banner += "\n\n"
-
-            goal_lines = "\n".join([f"  {idx+1}. {g}" for idx, g in enumerate(shortlisted)])
-            prompt = (
-                f"🎯 *Move to Stage 3: DECIDE*\n\n"
-                f"{front_banner}"
-                f"Choose **1 primary career goal** from your shortlist below to commit and advance to **Stage 3: DECIDE** "
-                f"(or narrow to 1–2 front-runners first):\n\n"
-                f"{goal_lines}\n\n"
-                f"_(You can also customize your Vision & Promise in the WebApp anytime.)_"
-            )
             options = []
-            for idx, g in enumerate(shortlisted[:5]):
-                star = "⭐ " if g == n1 else ("🌟 " if g == n2 else f"{idx+1}. ")
-                short_lbl = g[:17] + ".." if len(g) > 19 else g
-                options.append({
-                    "label": f"{star}{short_lbl}",
-                    "desc": g[:72],
-                    "value": f"decide_pick_{idx}",
-                })
-            options.append({"label": "🎯 Narrow 1-2 Goals", "desc": "Pick 1-2 front-runners first", "value": "narrow_goals"})
-            options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
-            options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
-            options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
+
+            if n1 and action_id != "choose_decide_goal":
+                front_list = [g for g in [n1, n2] if g]
+                front_banner = f"*Your Stage 2 Front-Runner(s):*\n  ⭐ 1. {n1}"
+                if n2:
+                    front_banner += f"\n  🌟 2. {n2}"
+                prompt = (
+                    f"🎯 *Move to Stage 3: DECIDE*\n\n"
+                    f"{front_banner}\n\n"
+                    f"Just like on the Web Portal, **Stage 3: DECIDE** commits to **1 single highest aspiration** "
+                    f"from your narrowed front-runners (your 2nd choice remains saved as an alternative).\n\n"
+                    f"Tap your final #1 goal below to advance to **Stage 3: DECIDE**:"
+                )
+                for g in front_list:
+                    idx_in_shortlist = shortlisted.index(g) if g in shortlisted else -1
+                    if idx_in_shortlist >= 0:
+                        star = "⭐ " if g == n1 else "🌟 "
+                        short_lbl = g[:17] + ".." if len(g) > 19 else g
+                        options.append({
+                            "label": f"{star}{short_lbl}",
+                            "desc": f"Commit to this goal • {g[:50]}",
+                            "value": f"decide_pick_{idx_in_shortlist}",
+                        })
+                options.append({"label": "📋 Show All 5 Goals", "desc": "Pick from all 5 shortlisted goals", "value": "choose_decide_goal"})
+                options.append({"label": "🎯 Edit 1-2 Goals", "desc": "Change Stage 2 front-runners", "value": "narrow_goals"})
+                options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
+                options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
+                options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
+            else:
+                goal_lines = "\n".join([f"  {idx+1}. {g}" for idx, g in enumerate(shortlisted)])
+                prompt = (
+                    f"🎯 *Move to Stage 3: DECIDE*\n\n"
+                    f"Just like on the Web Portal, **Stage 3: DECIDE** locks in **1 single primary career goal**.\n\n"
+                    f"*Your Shortlist:*\n{goal_lines}\n\n"
+                    f"Tap 1 goal below to commit (or tap *Narrow 1-2 Goals* to pick 2 front-runners in Stage 2 first):"
+                )
+                for idx, g in enumerate(shortlisted[:5]):
+                    star = "⭐ " if g == n1 else ("🌟 " if g == n2 else f"{idx+1}. ")
+                    short_lbl = g[:17] + ".." if len(g) > 19 else g
+                    options.append({
+                        "label": f"{star}{short_lbl}",
+                        "desc": g[:72],
+                        "value": f"decide_pick_{idx}",
+                    })
+                options.append({"label": "🎯 Narrow 1-2 Goals", "desc": "Pick 1-2 front-runners first", "value": "narrow_goals"})
+                options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
+                options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
+                options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
 
             return {
                 "title": "Stage 3: DECIDE",
