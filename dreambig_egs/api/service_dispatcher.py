@@ -221,6 +221,72 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
     token = student.get("access_token") if student else ""
     webapp_url = f"{get_url()}/my-dream-big?id={stu_id}&key={token}" if stu_id else f"{get_url()}/my-dream-big"
 
+    # --- Pending Free-Text Input Handler (Vision Statement / Promise to Self) ---
+    if stu_id:
+        input_state_key = f"egs_bot_input_state:{stu_id}"
+        pending_input_state = frappe.cache().get_value(input_state_key)
+        known_prefixes = (
+            "menu", "hi", "hello", "start", "hey", "register", "student_profile",
+            "event_checkin", "check_in", "followup_checkin", "view_", "checkin_",
+            "explore_", "select_5_goals", "cat_", "grp_", "goal_", "cluster_",
+            "toggle_", "save_", "narrow_", "advance_", "choose_", "decide_",
+            "revert_", "confirm_", "step_back_", "mentorship", "certificates",
+            "coordinator_help", "peer_", "online_", "reg_", "edit_", "cancel_", "open_",
+        )
+        act_low = action_id.strip().lower()
+        is_known_action = any(act_low == p or act_low.startswith(p) for p in known_prefixes)
+
+        if pending_input_state and is_known_action:
+            frappe.cache().delete_value(input_state_key)
+            if action_id == "cancel_vision_promise":
+                action_id = "edit_vision_promise"
+        elif pending_input_state in ("AWAITING_VISION", "AWAITING_PROMISE") and not is_known_action:
+            text_val = action_id.strip()
+            frappe.cache().delete_value(input_state_key)
+            if len(text_val) < 3:
+                return {
+                    "title": "Input Too Short",
+                    "prompt": "⚠️ Please enter at least a few words.",
+                    "options": [
+                        {"label": "🔄 Try Again", "value": "edit_vision" if pending_input_state == "AWAITING_VISION" else "edit_promise"},
+                        {"label": "🔙 Back to Stage 3", "value": "view_commitment"},
+                        {"label": "🔙 Back to Main Menu", "value": "menu"},
+                    ],
+                }
+
+            field_name = "personal_vision_statement" if pending_input_state == "AWAITING_VISION" else "a_promise_to_self"
+            field_title = "Personal Vision Statement" if pending_input_state == "AWAITING_VISION" else "Promise to Self"
+            frappe.db.set_value("EGS Student Participant", stu_id, field_name, text_val)
+
+            # Sync to EGS Career Goal if one exists
+            for cg in frappe.get_all("EGS Career Goal", filters={"student_reference": stu_id}, pluck="name"):
+                frappe.db.set_value("EGS Career Goal", cg, field_name, text_val)
+
+            frappe.clear_document_cache("EGS Student Participant", stu_id)
+            frappe.clear_cache(user="Guest")
+            frappe.db.commit()
+
+            next_btn = (
+                {"label": "🤝 Edit Promise", "desc": "Update A Promise to Self", "value": "edit_promise"}
+                if pending_input_state == "AWAITING_VISION"
+                else {"label": "🌟 Edit Vision", "desc": "Update Personal Vision Statement", "value": "edit_vision"}
+            )
+            return {
+                "title": f"{field_title} Saved",
+                "prompt": (
+                    f"✅ *{field_title} Updated!*\n\n"
+                    f"_{text_val}_\n\n"
+                    f"This has been saved to your profile and synced with the Web Portal."
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    next_btn,
+                    {"label": "🎯 View Stage 3", "desc": "Inspect chosen goal, vision & promise", "value": "view_commitment"},
+                    {"label": "🚀 Move to Stage 4", "desc": "Proceed to DEVELOP / PREPARE", "value": "advance_develop"},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
     # --- 0. Registration Form Link ---
     if action_id == "register":
         reg_url = f"{get_url()}/egs-student-participant/new"
@@ -1278,10 +1344,11 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                     f"Congratulations, **{student.get('student_name')}**! You have locked in your target career pathway:\n\n"
                     f"• *Final Chosen Goal:* **{chosen_pathway}**\n"
                     f"• *Promise to Self:* _{vision}_\n\n"
-                    f"You can refine your Vision Statement in the WebApp or proceed directly to **Stage 4: DEVELOP**."
+                    f"You can refine your Vision Statement & Promise to Self right here or in the WebApp, or proceed to **Stage 4: DEVELOP**."
                 ),
                 "sso_url": webapp_url,
                 "options": [
+                    {"label": "✍️ Vision & Promise", "desc": "Update Vision & Promise in bot", "value": "edit_vision_promise"},
                     {"label": "🚀 Move to Stage 4", "desc": "Advance to Stage 4: DEVELOP", "value": "advance_develop"},
                     {"label": "🔄 Back to Stage 2", "desc": "Re-evaluate goal in DISCOVER", "value": "revert_discover"},
                     {"label": "📱 Edit Vision WebApp", "value": "open_webapp", "url": webapp_url},
@@ -1388,10 +1455,82 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "prompt": prompt,
             "sso_url": webapp_url,
             "options": [
+                {"label": "✍️ Vision & Promise", "desc": "Update Vision & Promise to Self", "value": "edit_vision_promise"},
                 {"label": "🚀 Move to Stage 4", "desc": "Proceed to DEVELOP / PREPARE", "value": "advance_develop"},
                 {"label": "🔄 Back to Stage 2", "desc": "Re-evaluate goal -> DISCOVER", "value": "revert_discover"},
                 {"label": "✏️ Change Goal", "desc": "Pick another goal from shortlist", "value": "choose_decide_goal"},
                 {"label": "📱 Refine in WebApp", "value": "open_webapp", "url": webapp_url},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    # --- 5b-ii. Vision Statement & Promise to Self Editor (Bot Free-Text Flow) ---
+    if action_id in ("edit_vision_promise", "cancel_vision_promise"):
+        if not student:
+            return {"title": "Vision & Promise", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        frappe.cache().delete_value(f"egs_bot_input_state:{student.get('name')}")
+        vision = student.get("personal_vision_statement") or "None written yet"
+        promise = student.get("a_promise_to_self") or "None recorded yet"
+        chosen = student.get("final_chosen_career_goal") or "Not locked in yet"
+
+        return {
+            "title": "Vision & Promise to Self",
+            "prompt": (
+                f"✍️ *Vision Statement & Promise to Self*\n"
+                f"🎯 *Target Pathway:* {chosen}\n\n"
+                f"🌟 *Personal Vision Statement:*\n_{vision}_\n\n"
+                f"🤝 *Promise to Self:*\n_{promise}_\n\n"
+                f"Choose which statement you would like to update below:"
+            ),
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "🌟 Edit Vision", "desc": "Update Personal Vision Statement", "value": "edit_vision"},
+                {"label": "🤝 Edit Promise", "desc": "Update Promise to Self", "value": "edit_promise"},
+                {"label": "🎯 View Commitments", "desc": "Return to Stage 3 overview", "value": "view_commitment"},
+                {"label": "📱 Edit in WebApp", "value": "open_webapp", "url": webapp_url},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    if action_id == "edit_vision":
+        if not student:
+            return {"title": "Edit Vision Statement", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        frappe.cache().set_value(f"egs_bot_input_state:{student.get('name')}", "AWAITING_VISION", expires_in_sec=900)
+        current_vision = student.get("personal_vision_statement") or "None written yet"
+        return {
+            "title": "Edit Vision Statement",
+            "prompt": (
+                f"🌟 *Update Personal Vision Statement*\n\n"
+                f"*Current Vision Statement:*\n_{current_vision}_\n\n"
+                f"✍️ Please **type and send your new Personal Vision Statement** as a message below (e.g., where you see yourself in the next 3-5 years and the impact you want to create).\n\n"
+                f"Tap *Cancel* if you don't want to change it."
+            ),
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "❌ Cancel", "desc": "Keep existing Vision Statement", "value": "cancel_vision_promise"},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ],
+        }
+
+    if action_id == "edit_promise":
+        if not student:
+            return {"title": "Edit Promise to Self", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        frappe.cache().set_value(f"egs_bot_input_state:{student.get('name')}", "AWAITING_PROMISE", expires_in_sec=900)
+        current_promise = student.get("a_promise_to_self") or "None recorded yet"
+        return {
+            "title": "Edit Promise to Self",
+            "prompt": (
+                f"🤝 *Update Promise to Self*\n\n"
+                f"*Current Promise to Self:*\n_{current_promise}_\n\n"
+                f"✍️ Please **type and send your new Promise to Self** as a message below (your personal commitment to stay dedicated to your chosen goal).\n\n"
+                f"Tap *Cancel* if you don't want to change it."
+            ),
+            "sso_url": webapp_url,
+            "options": [
+                {"label": "❌ Cancel", "desc": "Keep existing Promise to Self", "value": "cancel_vision_promise"},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
         }

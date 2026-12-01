@@ -287,6 +287,12 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "action": "view_commitment",
         })
         options.append({
+            "id": "edit_vision_promise",
+            "label": "✍️ Vision & Promise",
+            "desc": "Update Vision & Promise to Self",
+            "action": "edit_vision_promise",
+        })
+        options.append({
             "id": "advance_develop",
             "label": "🚀 Move to Stage 4",
             "desc": "Advance to Stage 4: DEVELOP",
