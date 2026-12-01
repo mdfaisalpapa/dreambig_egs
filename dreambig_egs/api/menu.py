@@ -172,14 +172,14 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
         })
         options.append({
             "id": "open_webapp",
-            "label": "📱 Open Dream Big WebApp",
+            "label": "📱 Open WebApp",
             "desc": "View Event Details & Registration",
             "action": "open_webapp",
             "url": f"{get_url()}/my-dream-big?id={stu_id}&key={token}",
         })
         options.append({
             "id": "logout",
-            "label": "🚪 Logout / Switch Account",
+            "label": "🚪 Logout",
             "desc": "Unlink this chat account",
             "action": "logout",
         })
@@ -206,26 +206,26 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
         )
         options.append({
             "id": "select_5_goals",
-            "label": f"💭 Select 5 Goals ({saved_goals_count}/5)",
-            "desc": "Choose 5 aspirational career paths",
+            "label": "💭 Select 5 Goals",
+            "desc": f"{saved_goals_count}/5 selected",
             "action": "select_5_goals",
         })
         options.append({
             "id": "student_profile",
-            "label": "👤 My Profile & Meal Coupon",
+            "label": "👤 Profile & Meal",
             "desc": "Registration info & food coupon",
             "action": "student_profile",
         })
         options.append({
             "id": "open_webapp",
-            "label": "📱 Open Dream Big WebApp",
+            "label": "📱 Open WebApp",
             "desc": "Interactive 5Ds Dashboard",
             "action": "open_webapp",
             "url": f"{get_url()}/my-dream-big?id={stu_id}&key={token}",
         })
         options.append({
             "id": "logout",
-            "label": "🚪 Logout / Switch Account",
+            "label": "🚪 Logout",
             "desc": "Unlink this chat account",
             "action": "logout",
         })
@@ -244,64 +244,64 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
     if "DISCOVER" in stage:
         options.append({
             "id": "view_shortlist",
-            "label": "📋 View Shortlist (5 Goals)",
+            "label": "📋 View Shortlist",
             "desc": "Inspect top 5 choices",
             "action": "view_shortlist",
         })
         options.append({
             "id": "followup_checkin",
-            "label": "📋 Follow-Up Check-In",
+            "label": "📋 Follow-Up Check",
             "desc": "Self-assessment & progress check",
             "action": "followup_checkin",
         })
         options.append({
             "id": "advance_decide",
-            "label": "🎯 Finalize Decision (Stage 3)",
+            "label": "🎯 Finalize Goal",
             "desc": "Declare commitment & Promise to Self",
             "action": "advance_decide",
         })
     elif "DECIDE" in stage:
         options.append({
             "id": "view_commitment",
-            "label": "🎯 Chosen Career & Promise",
+            "label": "🎯 Chosen Career",
             "desc": "Inspect single goal & vision statement",
             "action": "view_commitment",
         })
         options.append({
             "id": "followup_checkin",
-            "label": "📋 Follow-Up Check-In",
+            "label": "📋 Follow-Up Check",
             "desc": "Quarterly accountability review",
             "action": "followup_checkin",
         })
         options.append({
             "id": "advance_develop",
-            "label": "🚀 Advance to DEVELOP (Stage 4)",
+            "label": "🚀 Advance to Stage 4",
             "desc": "Unlock mentorship & prep roadmap",
             "action": "advance_develop",
         })
     elif "DEVELOP" in stage:
         options.append({
             "id": "mentorship",
-            "label": "🤝 Mentorship & Milestones",
+            "label": "🤝 Mentorship",
             "desc": "Domain DB coordinator & mentor match",
             "action": "mentorship",
         })
         options.append({
             "id": "followup_checkin",
-            "label": "📋 Follow-Up Check-In",
+            "label": "📋 Follow-Up Check",
             "desc": "Quarterly progress check",
             "action": "followup_checkin",
         })
     elif "DELIVER" in stage:
         options.append({
             "id": "certificates",
-            "label": "🏆 Accomplishments & Flywheel",
+            "label": "🏆 Accomplishments",
             "desc": "Exam success & junior mentoring",
             "action": "certificates",
         })
         options.append({
             "id": "followup_checkin",
-            "label": "📋 Follow-Up Check-In",
+            "label": "📋 Follow-Up Check",
             "desc": "Alumni giving back log",
             "action": "followup_checkin",
         })
@@ -315,20 +315,20 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
     })
     options.append({
         "id": "coordinator_help",
-        "label": "🆘 Teacher-Mentor Help",
+        "label": "🆘 Teacher Help",
         "desc": "Raise ticket with institution anchor",
         "action": "coordinator_help",
     })
     options.append({
         "id": "open_webapp",
-        "label": "📱 Open Dream Big WebApp",
+        "label": "📱 Open WebApp",
         "desc": "Interactive PWA Dashboard",
         "action": "open_webapp",
         "url": f"{get_url()}/my-dream-big?id={stu_id}&key={token}",
     })
     options.append({
         "id": "logout",
-        "label": "🚪 Logout / Switch Account",
+        "label": "🚪 Logout",
         "desc": "Unlink this chat account",
         "action": "logout",
     })
