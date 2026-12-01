@@ -250,6 +250,18 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "action": "narrow_goals",
         })
         options.append({
+            "id": "peer_forums",
+            "label": "🤝 Peer Forums",
+            "desc": "Domain groups & study circles",
+            "action": "peer_forums",
+        })
+        options.append({
+            "id": "online_sessions",
+            "label": "📡 Online Sessions",
+            "desc": "APSWB Sunday sessions & links",
+            "action": "online_sessions",
+        })
+        options.append({
             "id": "advance_decide",
             "label": "🎯 Move to Stage 3",
             "desc": "Finalize goal & advance to DECIDE",
