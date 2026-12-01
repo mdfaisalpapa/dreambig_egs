@@ -9,7 +9,9 @@ from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_parti
     advance_to_deliver,
     advance_to_develop,
     get_all_career_pathways,
+    get_cohort_whatsapp_link,
     get_effective_5ds_stage,
+    register_specific_session,
     revert_5ds_stage,
     save_narrowed_goals,
     step_back_stage,
@@ -376,6 +378,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "sso_url": webapp_url,
             "options": [
                 {"label": "🎯 Narrow 1-2 Goals", "desc": "Pick 1-2 front-runners & match mentor", "value": "narrow_goals"},
+                {"label": "🤝 Peer Forums", "desc": "Domain groups & study circles", "value": "peer_forums"},
+                {"label": "📡 Online Sessions", "desc": "APSWB Sunday sessions & links", "value": "online_sessions"},
                 {"label": "🎯 Move to Stage 3", "desc": "Finalize goal -> DECIDE", "value": "advance_decide"},
                 {"label": "✏️ Edit 5 Goals", "desc": "Modify top 5 goals (Stage 1)", "value": "select_5_goals"},
                 {"label": "📋 Follow-Up Check", "desc": "Log self-assessment check-in", "value": "followup_checkin"},
@@ -532,6 +536,167 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
 
         return {
             "title": "Narrow 1-2 Goals",
+            "prompt": prompt,
+            "sso_url": webapp_url,
+            "options": options[:10],
+        }
+
+    # --- 2d. Peer Forums & Circles (Stage 2: DISCOVER) ---
+    elif action_id in ("peer_forums", "peer_forums_other"):
+        if not student:
+            return {"title": "Peer Forums", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        choices = frappe.get_all(
+            "EGS Student Career Choice",
+            filters={"parent": student["name"], "parenttype": "EGS Student Participant"},
+            fields=["career_pathway"],
+            order_by="idx asc",
+        )
+        shortlisted_texts = [c["career_pathway"].lower() for c in choices if c.get("career_pathway")]
+        for fld in ("narrow_goal_1", "narrow_goal_2", "chosen_career_domain", "chosen_career_domain_2"):
+            if student.get(fld):
+                shortlisted_texts.append(student.get(fld).lower())
+
+        peer_forums = frappe.get_all(
+            "EGS Peer Forum",
+            filters={"is_active": 1},
+            fields=["name", "forum_name", "career_domain", "platform", "invite_link", "student_ambassador", "ambassador_contact", "forum_description"],
+            order_by="career_domain asc",
+        )
+
+        relevant_forums = []
+        other_forums = []
+        for pf in peer_forums:
+            d_low = (pf.get("career_domain") or "").lower()
+            fn_low = (pf.get("forum_name") or "").lower()
+            is_match = any(
+                (txt in d_low or d_low in txt or any(w in fn_low for w in txt.split() if len(w) > 4))
+                for txt in shortlisted_texts
+            )
+            if is_match:
+                relevant_forums.append(pf)
+            else:
+                other_forums.append(pf)
+
+        if not relevant_forums:
+            relevant_forums = peer_forums
+            other_forums = []
+
+        show_other = action_id == "peer_forums_other" and other_forums
+        forums_to_show = other_forums if show_other else relevant_forums
+        section_title = "Other Domain Groups & Circles" if show_other else "Recommended Peer Forums"
+
+        cohort_res = get_cohort_whatsapp_link(student["name"])
+        cohort_link = cohort_res.get("link") if cohort_res and cohort_res.get("status") == "success" else None
+
+        if forums_to_show:
+            forum_blocks = []
+            for pf in forums_to_show[:6]:
+                amb = f"\n   👤 Ambassador: {pf.get('student_ambassador')}" if pf.get("student_ambassador") else ""
+                if pf.get("ambassador_contact"):
+                    amb += f" ({pf.get('ambassador_contact')})"
+                link_str = f"\n   🔗 Join ({pf.get('platform') or 'Group'}): {pf.get('invite_link')}" if pf.get("invite_link") else ""
+                forum_blocks.append(
+                    f"• *{pf.get('forum_name')}* ({pf.get('platform') or 'Group'})\n"
+                    f"   🎯 Domain: {pf.get('career_domain') or 'General'}{amb}{link_str}"
+                )
+            forums_text = "\n\n".join(forum_blocks)
+        else:
+            forums_text = "_(No active career peer forums are published yet. Your domain coordinator will share your group link soon!)_"
+
+        cohort_str = f"\n\n👥 *Cohort WhatsApp Group:*\n{cohort_link}" if cohort_link else ""
+
+        prompt = (
+            f"🤝 *Stage 2: DISCOVER — {section_title}*\n\n"
+            f"Connect with fellow aspirants & Student DB Ambassadors in your target career domains:\n\n"
+            f"{forums_text}{cohort_str}"
+        )
+
+        options = []
+        if other_forums and not show_other:
+            options.append({"label": f"👁️ Other Groups ({len(other_forums)})", "desc": "Browse other domain peer circles", "value": "peer_forums_other"})
+        elif show_other:
+            options.append({"label": "⭐ Recommended Groups", "desc": "Back to matched peer forums", "value": "peer_forums"})
+
+        options.append({"label": "📡 Online Sessions", "desc": "Upcoming APSWB Sunday sessions", "value": "online_sessions"})
+        options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
+        options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
+        options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
+
+        return {
+            "title": "Peer Forums & Circles",
+            "prompt": prompt,
+            "sso_url": webapp_url,
+            "options": options[:10],
+        }
+
+    # --- 2e. Online APSWB Sessions & 1-Tap Registration (Stage 2: DISCOVER) ---
+    elif action_id == "online_sessions" or action_id.startswith("reg_session_"):
+        if not student:
+            return {"title": "Online Sessions", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        sessions = frappe.get_all(
+            "EGS Online Session",
+            fields=["name", "session_title", "organizer", "career_domain", "session_datetime", "meeting_platform", "meeting_link", "status", "speakers_summary"],
+            order_by="session_datetime asc",
+        )
+
+        reg_banner = ""
+        if action_id.startswith("reg_session_"):
+            try:
+                s_idx = int(action_id[len("reg_session_"):].strip())
+                target_sess = sessions[s_idx]
+                reg_res = register_specific_session(student["name"], student.get("access_token"), target_sess["name"])
+                reg_banner = f"✅ *{reg_res.get('message')}*\n"
+                if reg_res.get("meeting_link"):
+                    reg_banner += f"🔗 *Join Link:* {reg_res.get('meeting_link')}\n"
+                reg_banner += "\n"
+            except Exception as e:
+                reg_banner = f"⚠️ *Could not register:* {e}\n\n"
+
+        regs = frappe.get_all("EGS Session Registration", filters={"student": student["name"]}, pluck="session")
+        reg_set = set(regs)
+
+        if sessions:
+            sess_blocks = []
+            for idx, s in enumerate(sessions[:6]):
+                is_reg = s["name"] in reg_set
+                status_tag = "✅ Registered" if is_reg else "⏳ Open"
+                spk = f"\n   🎙️ Speakers: {s.get('speakers_summary')}" if s.get("speakers_summary") else ""
+                join_str = f"\n   🔗 Join ({s.get('meeting_platform') or 'Live'}): {s.get('meeting_link')}" if (is_reg and s.get("meeting_link")) else ""
+                sess_blocks.append(
+                    f"{idx+1}. *{s.get('session_title')}* [{status_tag}]\n"
+                    f"   🏷️ {s.get('organizer') or 'APSWB'} • {s.get('career_domain') or 'General'}\n"
+                    f"   📅 {s.get('session_datetime') or 'TBA'} ({s.get('meeting_platform') or 'Online'}){spk}{join_str}"
+                )
+            sess_text = "\n\n".join(sess_blocks)
+        else:
+            sess_text = "_(No upcoming APSWB / Dream Big online sessions scheduled yet. Check back soon!)_"
+
+        prompt = (
+            f"📡 *Stage 2: DISCOVER — Online APSWB Sessions*\n"
+            f"_Alternate Sundays (11:00 AM – 1:00 PM IST) with star mentors_\n\n"
+            f"{reg_banner}{sess_text}"
+        )
+
+        options = []
+        for idx, s in enumerate(sessions[:5]):
+            if s["name"] not in reg_set:
+                t = s.get("session_title") or "Session"
+                short_t = t[:15] + ".." if len(t) > 17 else t
+                options.append({
+                    "label": f"📝 Reg: {short_t}",
+                    "desc": f"Register for {t[:50]}",
+                    "value": f"reg_session_{idx}",
+                })
+
+        options.append({"label": "🤝 Peer Forums", "desc": "View domain study groups", "value": "peer_forums"})
+        options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
+        options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
+        options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
+
+        return {
+            "title": "Online APSWB Sessions",
             "prompt": prompt,
             "sso_url": webapp_url,
             "options": options[:10],
