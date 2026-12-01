@@ -182,6 +182,34 @@ def _format_coordinator_details(coord_name: str, fallback: str = "Auto-matching 
     return " — ".join(parts)
 
 
+STAGE_ORDER = {
+    "DREAM": 1,
+    "DISCOVER": 2,
+    "DECIDE": 3,
+    "DEVELOP": 4,
+    "DEVELOP/PREPARE": 4,
+    "DELIVER": 5,
+}
+
+
+def _readonly_stage_response(target_stage_label: str, current_stage_label: str, revisit_action: str, webapp_url: str) -> dict:
+    """Return a read-only lock message when a student attempts to edit an earlier stage without moving back."""
+    return {
+        "title": f"{target_stage_label} (Read-Only)",
+        "prompt": (
+            f"🔒 *{target_stage_label} is Read-Only*\n"
+            f"🏷️ *Active Stage:* {current_stage_label}\n\n"
+            f"You are currently in **{current_stage_label}**. Changes to earlier stages are only permitted if you explicitly move back to that stage."
+        ),
+        "sso_url": webapp_url,
+        "options": [
+            {"label": "👁️ View Read-Only", "desc": f"Browse {target_stage_label}", "value": revisit_action},
+            {"label": "📚 Revisit Stages", "desc": "Browse previous stages", "value": "revisit_stages"},
+            {"label": "🔙 Back to Main Menu", "value": "menu"},
+        ],
+    }
+
+
 @frappe.whitelist(allow_guest=True)
 @portal_api
 def get_student_service_details(action_id: str, for_user: str = None) -> dict:
@@ -488,6 +516,15 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         if not student:
             return {"title": "Narrow 1-2 Goals", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
 
+        eff_stage = get_effective_5ds_stage(student)
+        if STAGE_ORDER.get(eff_stage, 1) > 2:
+            return _readonly_stage_response(
+                "Stage 2: DISCOVER",
+                STAGE_BADGES.get(eff_stage, eff_stage),
+                "revisit_stage_discover",
+                webapp_url,
+            )
+
         choices = frappe.get_all(
             "EGS Student Career Choice",
             filters={"parent": student["name"], "parenttype": "EGS Student Participant"},
@@ -693,17 +730,31 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 + "\n\nReach out to your domain coordinators for guidance on your front-runner pathways."
             )
 
-        return {
-            "title": "DB Career Coordinators",
-            "prompt": prompt,
-            "sso_url": webapp_url,
-            "options": [
+        eff_stage = get_effective_5ds_stage(student)
+        is_readonly_revisit = STAGE_ORDER.get(eff_stage, 1) > 2
+        coord_options = (
+            [
+                {"label": "🔍 Back to Stage 2", "desc": "Return to DISCOVER (read-only)", "value": "revisit_stage_discover"},
+                {"label": "🤝 Peer Forums", "desc": "Domain groups & study circles", "value": "peer_forums"},
+                {"label": "📡 Online Sessions", "desc": "APSWB Sunday sessions & links", "value": "online_sessions"},
+                {"label": "📚 Revisit Stages", "desc": "Browse previous stages", "value": "revisit_stages"},
+                {"label": "🔙 Back to Main Menu", "value": "menu"},
+            ]
+            if is_readonly_revisit
+            else [
                 {"label": "🎯 Narrow 1-2 Goals", "desc": "Edit front-runners & re-match", "value": "narrow_goals"},
                 {"label": "📋 View Shortlist", "desc": "Return to Stage 2 shortlist", "value": "view_shortlist"},
                 {"label": "🤝 Peer Forums", "desc": "Domain groups & study circles", "value": "peer_forums"},
                 {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
-            ],
+            ]
+        )
+
+        return {
+            "title": "DB Career Coordinators",
+            "prompt": prompt,
+            "sso_url": webapp_url,
+            "options": coord_options,
         }
 
     # --- 2c-iii. Revisit Previous Stages (Read / Browse without Changing Active Stage) ---
@@ -764,14 +815,13 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         return {
             "title": "Revisit Stage 1: DREAM",
             "prompt": (
-                f"💭 *Stage 1: DREAM (Revisit View)*\n"
+                f"💭 *Stage 1: DREAM (Read-Only Revisit)*\n"
                 f"🏷️ *Active Stage (Unchanged):* {stage_label}\n\n"
                 f"*Your 5 DREAM BIG Career Goals ({len(choices)}/5):*\n{goal_list}\n\n"
-                f"Viewing this stage does not change your active stage."
+                f"🔒 _Read-only mode: Move back to Stage 1 only if you need to modify your goals._"
             ),
             "sso_url": webapp_url,
             "options": [
-                {"label": "✏️ Edit 5 Goals", "desc": "Update your 5 shortlisted goals", "value": "select_5_goals"},
                 {"label": "📚 Revisit Stages", "desc": "Pick another stage to view", "value": "revisit_stages"},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
@@ -803,14 +853,13 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         return {
             "title": "Revisit Stage 2: DISCOVER",
             "prompt": (
-                f"🔍 *Stage 2: DISCOVER (Revisit View)*\n"
+                f"🔍 *Stage 2: DISCOVER (Read-Only Revisit)*\n"
                 f"🏷️ *Active Stage (Unchanged):* {stage_label}\n\n"
                 f"*Top {len(choices)} Shortlist:*\n{shortlist_str}{narrow_str}\n\n"
-                f"Browse your shortlist, DB Coordinators, peer forums, or Sunday online sessions without changing your active stage:"
+                f"🔒 _Read-only mode: Browse DB Coordinators, Peer Forums, or Online Sessions below._"
             ),
             "sso_url": webapp_url,
             "options": [
-                {"label": "🎯 Narrow 1-2 Goals", "desc": "View/edit 1-2 front-runners", "value": "narrow_goals"},
                 {"label": "👨‍🏫 DB Coordinators", "desc": "View assigned DB Coordinators", "value": "db_coordinators"},
                 {"label": "🤝 Peer Forums", "desc": "Domain groups & study circles", "value": "peer_forums"},
                 {"label": "📡 Online Sessions", "desc": "APSWB Sunday sessions & links", "value": "online_sessions"},
@@ -833,16 +882,16 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         return {
             "title": "Revisit Stage 3: DECIDE",
             "prompt": (
-                f"🎯 *Stage 3: DECIDE (Revisit View)*\n"
+                f"🎯 *Stage 3: DECIDE (Read-Only Revisit)*\n"
                 f"🏷️ *Active Stage (Unchanged):* {stage_label}\n\n"
                 f"• *Target Career Pathway:* **{chosen}**\n"
                 f"• *Decision Date:* {date_dec}\n"
                 f"• *Personal Vision Statement:*\n  _{vision}_\n"
-                f"• *Promise to Self:*\n  _{promise}_"
+                f"• *Promise to Self:*\n  _{promise}_\n\n"
+                f"🔒 _Read-only mode: Explicitly move back to Stage 3 if you wish to edit your goal, Vision, or Promise._"
             ),
             "sso_url": webapp_url,
             "options": [
-                {"label": "✍️ Vision & Promise", "desc": "Update Vision & Promise to Self", "value": "edit_vision_promise"},
                 {"label": "📚 Revisit Stages", "desc": "Pick another stage to view", "value": "revisit_stages"},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
@@ -857,18 +906,39 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         chosen = student.get("final_chosen_career_goal") or "Your Career Goal"
         c1_str = _format_coordinator_details(student.get("assigned_career_coordinator"))
 
+        matches = frappe.get_all(
+            "EGS Mentorship Match",
+            filters={"student_reference": student["name"]},
+            fields=["name", "mentor_reference", "match_status", "start_date"],
+            limit=1,
+        )
+        mentor_line = "• *Mentor:* _Matching in progress_"
+        if matches:
+            m = matches[0]
+            mentor_doc = frappe.db.get_value(
+                "EGS Mentor Profile",
+                m["mentor_reference"],
+                ["mentor_name", "organization", "designation"],
+                as_dict=True,
+            )
+            if mentor_doc:
+                mentor_line = (
+                    f"• *Mentor:* **{mentor_doc.get('mentor_name')}** "
+                    f"({mentor_doc.get('designation') or 'Expert'}, {mentor_doc.get('organization') or 'Industry Leader'})"
+                )
+
         return {
             "title": "Revisit Stage 4: DEVELOP",
             "prompt": (
-                f"🚀 *Stage 4: DEVELOP (Revisit View)*\n"
+                f"🚀 *Stage 4: DEVELOP (Read-Only Revisit)*\n"
                 f"🏷️ *Active Stage (Unchanged):* {stage_label}\n\n"
                 f"• *Target Career Pathway:* **{chosen}**\n"
-                f"• *DB Coordinator:* _{c1_str}_\n\n"
-                f"Tap *Mentorship* for full mentor match details, or return to another stage:"
+                f"• *DB Coordinator:* _{c1_str}_\n"
+                f"{mentor_line}\n\n"
+                f"🔒 _Read-only mode: Explicitly move back to Stage 4 if you wish to update mentorship items._"
             ),
             "sso_url": webapp_url,
             "options": [
-                {"label": "🤝 Mentorship", "desc": "Full mentor match & milestones", "value": "mentorship"},
                 {"label": "📚 Revisit Stages", "desc": "Pick another stage to view", "value": "revisit_stages"},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
@@ -951,8 +1021,14 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         elif show_other:
             options.append({"label": "⭐ Recommended Groups", "desc": "Back to matched peer forums", "value": "peer_forums"})
 
+        eff_stage = get_effective_5ds_stage(student)
+        is_readonly_revisit = STAGE_ORDER.get(eff_stage, 1) > 2
         options.append({"label": "📡 Online Sessions", "desc": "Upcoming APSWB Sunday sessions", "value": "online_sessions"})
-        options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
+        if is_readonly_revisit:
+            options.append({"label": "🔍 Back to Stage 2", "desc": "Return to DISCOVER (read-only)", "value": "revisit_stage_discover"})
+            options.append({"label": "📚 Revisit Stages", "desc": "Browse previous stages", "value": "revisit_stages"})
+        else:
+            options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
         options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
         options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
 
@@ -974,18 +1050,24 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             order_by="session_datetime asc",
         )
 
+        eff_stage = get_effective_5ds_stage(student)
+        is_readonly_revisit = STAGE_ORDER.get(eff_stage, 1) > 2
+
         reg_banner = ""
         if action_id.startswith("reg_session_"):
-            try:
-                s_idx = int(action_id[len("reg_session_"):].strip())
-                target_sess = sessions[s_idx]
-                reg_res = register_specific_session(student["name"], student.get("access_token"), target_sess["name"])
-                reg_banner = f"✅ *{reg_res.get('message')}*\n"
-                if reg_res.get("meeting_link"):
-                    reg_banner += f"🔗 *Join Link:* {reg_res.get('meeting_link')}\n"
-                reg_banner += "\n"
-            except Exception as e:
-                reg_banner = f"⚠️ *Could not register:* {e}\n\n"
+            if is_readonly_revisit:
+                reg_banner = "🔒 _Read-only revisit mode: Move back to Stage 2 to register for new sessions._\n\n"
+            else:
+                try:
+                    s_idx = int(action_id[len("reg_session_"):].strip())
+                    target_sess = sessions[s_idx]
+                    reg_res = register_specific_session(student["name"], student.get("access_token"), target_sess["name"])
+                    reg_banner = f"✅ *{reg_res.get('message')}*\n"
+                    if reg_res.get("meeting_link"):
+                        reg_banner += f"🔗 *Join Link:* {reg_res.get('meeting_link')}\n"
+                    reg_banner += "\n"
+                except Exception as e:
+                    reg_banner = f"⚠️ *Could not register:* {e}\n\n"
 
         regs = frappe.get_all("EGS Session Registration", filters={"student": student["name"]}, pluck="session")
         reg_set = set(regs)
@@ -1013,18 +1095,23 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         )
 
         options = []
-        for idx, s in enumerate(sessions[:5]):
-            if s["name"] not in reg_set:
-                t = s.get("session_title") or "Session"
-                short_t = t[:15] + ".." if len(t) > 17 else t
-                options.append({
-                    "label": f"📝 Reg: {short_t}",
-                    "desc": f"Register for {t[:50]}",
-                    "value": f"reg_session_{idx}",
-                })
+        if not is_readonly_revisit:
+            for idx, s in enumerate(sessions[:5]):
+                if s["name"] not in reg_set:
+                    t = s.get("session_title") or "Session"
+                    short_t = t[:15] + ".." if len(t) > 17 else t
+                    options.append({
+                        "label": f"📝 Reg: {short_t}",
+                        "desc": f"Register for {t[:50]}",
+                        "value": f"reg_session_{idx}",
+                    })
 
         options.append({"label": "🤝 Peer Forums", "desc": "View domain study groups", "value": "peer_forums"})
-        options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
+        if is_readonly_revisit:
+            options.append({"label": "🔍 Back to Stage 2", "desc": "Return to DISCOVER (read-only)", "value": "revisit_stage_discover"})
+            options.append({"label": "📚 Revisit Stages", "desc": "Browse previous stages", "value": "revisit_stages"})
+        else:
+            options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
         options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
         options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
 
@@ -1232,6 +1319,15 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
     ):
         if not student:
             return {"title": "Select 5 Goals", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        eff_stage = get_effective_5ds_stage(student)
+        if STAGE_ORDER.get(eff_stage, 1) > 1:
+            return _readonly_stage_response(
+                "Stage 1: DREAM",
+                STAGE_BADGES.get(eff_stage, eff_stage),
+                "revisit_stage_dream",
+                webapp_url,
+            )
 
         hierarchy = _get_portal_pathway_hierarchy()
 
@@ -1566,6 +1662,15 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         if not student:
             return {"title": "Stage 3: DECIDE", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
 
+        eff_stage_check = get_effective_5ds_stage(student)
+        if (action_id == "choose_decide_goal" or action_id.startswith("decide_pick_")) and STAGE_ORDER.get(eff_stage_check, 1) > 3:
+            return _readonly_stage_response(
+                "Stage 3: DECIDE",
+                STAGE_BADGES.get(eff_stage_check, eff_stage_check),
+                "revisit_stage_decide",
+                webapp_url,
+            )
+
         choices = frappe.get_all(
             "EGS Student Career Choice",
             filters={"parent": student["name"], "parenttype": "EGS Student Participant"},
@@ -1740,6 +1845,15 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         if not student:
             return {"title": "Vision & Promise", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
 
+        eff_stage = get_effective_5ds_stage(student)
+        if STAGE_ORDER.get(eff_stage, 1) > 3:
+            return _readonly_stage_response(
+                "Stage 3: DECIDE",
+                STAGE_BADGES.get(eff_stage, eff_stage),
+                "revisit_stage_decide",
+                webapp_url,
+            )
+
         frappe.cache().delete_value(f"egs_bot_input_state:{student.get('name')}")
         vision = student.get("personal_vision_statement") or "None written yet"
         promise = student.get("a_promise_to_self") or "None recorded yet"
@@ -1768,6 +1882,15 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         if not student:
             return {"title": "Edit Vision Statement", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
 
+        eff_stage = get_effective_5ds_stage(student)
+        if STAGE_ORDER.get(eff_stage, 1) > 3:
+            return _readonly_stage_response(
+                "Stage 3: DECIDE",
+                STAGE_BADGES.get(eff_stage, eff_stage),
+                "revisit_stage_decide",
+                webapp_url,
+            )
+
         frappe.cache().set_value(f"egs_bot_input_state:{student.get('name')}", "AWAITING_VISION", expires_in_sec=900)
         current_vision = student.get("personal_vision_statement") or "None written yet"
         return {
@@ -1788,6 +1911,15 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
     if action_id == "edit_promise":
         if not student:
             return {"title": "Edit Promise to Self", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        eff_stage = get_effective_5ds_stage(student)
+        if STAGE_ORDER.get(eff_stage, 1) > 3:
+            return _readonly_stage_response(
+                "Stage 3: DECIDE",
+                STAGE_BADGES.get(eff_stage, eff_stage),
+                "revisit_stage_decide",
+                webapp_url,
+            )
 
         frappe.cache().set_value(f"egs_bot_input_state:{student.get('name')}", "AWAITING_PROMISE", expires_in_sec=900)
         current_promise = student.get("a_promise_to_self") or "None recorded yet"
