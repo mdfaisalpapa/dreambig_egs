@@ -16,14 +16,14 @@
 
             tabButtons.forEach(function(b) {
                 b.classList.remove('active', 'bg-primary', 'text-white', 'shadow-sm', 'font-weight-bold');
-                b.classList.add('bg-light');
+                b.classList.add('bg-light', 'text-dark');
                 b.setAttribute('aria-selected', 'false');
             });
-            btn.classList.add('active', 'bg-primary', 'text-white', 'shadow-sm', 'font-weight-bold');
-            btn.classList.remove('bg-light');
+            btn.classList.remove('bg-light', 'text-dark');
+            btn.classList.add('active', 'text-white', 'shadow-sm', 'font-weight-bold');
             btn.setAttribute('aria-selected', 'true');
 
-            const tabPanes = document.querySelectorAll('#pills-tabContent .tab-pane');
+            const tabPanes = document.querySelectorAll('#pills-tabContent > .tab-pane');
             tabPanes.forEach(function(pane) {
                 pane.classList.remove('show', 'active');
             });

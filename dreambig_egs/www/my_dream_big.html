@@ -1,6 +1,109 @@
 {% extends "templates/web.html" %}
 
 {% block page_content %}
+<style>
+    /* Dream Big Portal Theme Overrides (replaces Frappe's #171717 black primary with accessible Royal Blue) */
+    .dream-big-dashboard {
+        --primary: #2563eb;
+    }
+    .dream-big-dashboard .text-primary {
+        color: #1d4ed8 !important;
+    }
+    .dream-big-dashboard .bg-primary {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+    }
+    .dream-big-dashboard .btn-primary {
+        background-color: #2563eb !important;
+        border-color: #1d4ed8 !important;
+        color: #ffffff !important;
+    }
+    .dream-big-dashboard .btn-primary:hover,
+    .dream-big-dashboard .btn-primary:focus,
+    .dream-big-dashboard .btn-primary:active,
+    .dream-big-dashboard .btn-primary.active {
+        background-color: #1d4ed8 !important;
+        border-color: #1e40af !important;
+        color: #ffffff !important;
+    }
+    .dream-big-dashboard .btn-outline-primary {
+        color: #1d4ed8 !important;
+        border-color: #2563eb !important;
+        background-color: #ffffff;
+    }
+    .dream-big-dashboard .btn-outline-primary:hover,
+    .dream-big-dashboard .btn-outline-primary.active {
+        background-color: #2563eb !important;
+        border-color: #1d4ed8 !important;
+        color: #ffffff !important;
+    }
+    /* Stage & Sub-Tab Pill Navigation */
+    .dream-big-dashboard .nav-pills .nav-link {
+        background-color: #f8fafc !important;
+        color: #1e293b !important;
+        border: 1px solid #cbd5e1 !important;
+        transition: all 0.2s ease;
+    }
+    .dream-big-dashboard .nav-pills .nav-link:hover:not(.active) {
+        background-color: #e2e8f0 !important;
+        color: #0f172a !important;
+    }
+    .dream-big-dashboard .nav-pills .nav-link.active,
+    .dream-big-dashboard .nav-pills .nav-link.active.bg-primary {
+        background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+        border-color: #1d4ed8 !important;
+        box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25) !important;
+    }
+    .dream-big-dashboard .nav-pills .nav-link.active small,
+    .dream-big-dashboard .nav-pills .nav-link.active b,
+    .dream-big-dashboard .nav-pills .nav-link.active span:not(.badge) {
+        color: #ffffff !important;
+    }
+    /* Stage 1 DREAM Pathway Checklist Selection Highlight */
+    .dream-big-dashboard .pathway-item {
+        padding: 6px 8px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .dream-big-dashboard .pathway-item.is-selected {
+        background-color: #eff6ff;
+        border-color: #93c5fd;
+    }
+    .dream-big-dashboard .pathway-item.is-selected .form-check-label {
+        color: #1e3a8a;
+        font-weight: 600 !important;
+    }
+    /* Success Framework Modal Interactive Choice & Routine Buttons */
+    .dream-big-dashboard .btn-sf-choice.btn-outline-danger.active {
+        background-color: #dc2626 !important;
+        border-color: #b91c1c !important;
+        color: #ffffff !important;
+    }
+    .dream-big-dashboard .btn-sf-choice.btn-outline-success.active {
+        background-color: #16a34a !important;
+        border-color: #15803d !important;
+        color: #ffffff !important;
+    }
+    .dream-big-dashboard .btn-sf-routine {
+        background-color: #ffffff;
+        color: #1e293b;
+        border: 1px solid #cbd5e1;
+        transition: all 0.15s ease;
+    }
+    .dream-big-dashboard .btn-sf-routine:hover:not(.active) {
+        background-color: #f1f5f9;
+        color: #0f172a;
+    }
+    .dream-big-dashboard .btn-sf-routine.active {
+        background-color: #dbeafe !important;
+        border: 2px solid #2563eb !important;
+        color: #1e3a8a !important;
+        box-shadow: 0 2px 6px rgba(37, 99, 235, 0.18);
+    }
+</style>
 <div class="container my-4 dream-big-dashboard" data-student-id="{{ student_id }}" data-access-key="{{ access_key }}" style="max-width: 960px;">
     {% if not is_valid %}
     <div class="card shadow-sm border-0 my-5 text-center p-5 bg-light" style="border-radius: 12px;">
@@ -127,7 +230,7 @@
         <ul class="nav nav-pills nav-fill g-2 text-center" id="pills-tab" role="tablist">
             <!-- Stage 1: DREAM -->
             <li class="nav-item m-1" role="presentation">
-                <button class="nav-link w-100 p-2 text-dark border {% if active_stage == 'DREAM' %}active bg-primary text-white shadow-sm font-weight-bold{% else %}bg-light{% endif %}" id="pills-dream-tab" data-toggle="pill" data-target="#tab-dream" data-bs-toggle="pill" data-bs-target="#tab-dream" type="button" role="tab" aria-controls="tab-dream" aria-selected="{% if active_stage == 'DREAM' %}true{% else %}false{% endif %}" style="border-radius: 8px;">
+                <button class="nav-link w-100 p-2 border {% if active_stage == 'DREAM' %}active text-white shadow-sm font-weight-bold{% else %}bg-light text-dark{% endif %}" id="pills-dream-tab" data-toggle="pill" data-target="#tab-dream" data-bs-toggle="pill" data-bs-target="#tab-dream" type="button" role="tab" aria-controls="tab-dream" aria-selected="{% if active_stage == 'DREAM' %}true{% else %}false{% endif %}" style="border-radius: 8px;">
                     <small class="text-uppercase d-block" style="font-size: 0.72rem;">Stage 1</small>
                     <b>DREAM</b>
                     {% if student.event_status != 'Checked-In' %}
@@ -142,7 +245,7 @@
 
             <!-- Stage 2: DISCOVER -->
             <li class="nav-item m-1" role="presentation">
-                <button class="nav-link w-100 p-2 text-dark border {% if active_stage == 'DISCOVER' %}active bg-primary text-white shadow-sm font-weight-bold{% else %}bg-light{% endif %}" id="pills-discover-tab" data-toggle="pill" data-target="#tab-discover" data-bs-toggle="pill" data-bs-target="#tab-discover" type="button" role="tab" aria-controls="tab-discover" aria-selected="{% if active_stage == 'DISCOVER' %}true{% else %}false{% endif %}" style="border-radius: 8px;">
+                <button class="nav-link w-100 p-2 border {% if active_stage == 'DISCOVER' %}active text-white shadow-sm font-weight-bold{% else %}bg-light text-dark{% endif %}" id="pills-discover-tab" data-toggle="pill" data-target="#tab-discover" data-bs-toggle="pill" data-bs-target="#tab-discover" type="button" role="tab" aria-controls="tab-discover" aria-selected="{% if active_stage == 'DISCOVER' %}true{% else %}false{% endif %}" style="border-radius: 8px;">
                     <small class="text-uppercase d-block" style="font-size: 0.72rem;">Stage 2</small>
                     <b>DISCOVER</b>
                     {% if student.event_status != 'Checked-In' %}
@@ -161,7 +264,7 @@
 
             <!-- Stage 3: DECIDE -->
             <li class="nav-item m-1" role="presentation">
-                <button class="nav-link w-100 p-2 text-dark border {% if active_stage == 'DECIDE' %}active bg-primary text-white shadow-sm font-weight-bold{% else %}bg-light{% endif %}" id="pills-decide-tab" data-toggle="pill" data-target="#tab-decide" data-bs-toggle="pill" data-bs-target="#tab-decide" type="button" role="tab" aria-controls="tab-decide" aria-selected="{% if active_stage == 'DECIDE' %}true{% else %}false{% endif %}" style="border-radius: 8px;">
+                <button class="nav-link w-100 p-2 border {% if active_stage == 'DECIDE' %}active text-white shadow-sm font-weight-bold{% else %}bg-light text-dark{% endif %}" id="pills-decide-tab" data-toggle="pill" data-target="#tab-decide" data-bs-toggle="pill" data-bs-target="#tab-decide" type="button" role="tab" aria-controls="tab-decide" aria-selected="{% if active_stage == 'DECIDE' %}true{% else %}false{% endif %}" style="border-radius: 8px;">
                     <small class="text-uppercase d-block" style="font-size: 0.72rem;">Stage 3</small>
                     <b>DECIDE</b>
                     {% if student.final_chosen_career_goal or (career_goal and career_goal.current_5ds_stage == 'DECIDE') %}
@@ -178,7 +281,7 @@
 
             <!-- Stage 4: DEVELOP -->
             <li class="nav-item m-1" role="presentation">
-                <button class="nav-link w-100 p-2 text-dark border {% if active_stage in ['DEVELOP', 'DEVELOP/PREPARE'] %}active bg-primary text-white shadow-sm font-weight-bold{% else %}bg-light{% endif %}" id="pills-develop-tab" data-toggle="pill" data-target="#tab-develop" data-bs-toggle="pill" data-bs-target="#tab-develop" type="button" role="tab" aria-controls="tab-develop" aria-selected="{% if active_stage in ['DEVELOP', 'DEVELOP/PREPARE'] %}true{% else %}false{% endif %}" style="border-radius: 8px;">
+                <button class="nav-link w-100 p-2 border {% if active_stage in ['DEVELOP', 'DEVELOP/PREPARE'] %}active text-white shadow-sm font-weight-bold{% else %}bg-light text-dark{% endif %}" id="pills-develop-tab" data-toggle="pill" data-target="#tab-develop" data-bs-toggle="pill" data-bs-target="#tab-develop" type="button" role="tab" aria-controls="tab-develop" aria-selected="{% if active_stage in ['DEVELOP', 'DEVELOP/PREPARE'] %}true{% else %}false{% endif %}" style="border-radius: 8px;">
                     <small class="text-uppercase d-block" style="font-size: 0.72rem;">Stage 4</small>
                     <b>DEVELOP</b>
                     {% if active_stage in ['DEVELOP', 'DEVELOP/PREPARE'] %}
@@ -193,7 +296,7 @@
 
             <!-- Stage 5: DELIVER -->
             <li class="nav-item m-1" role="presentation">
-                <button class="nav-link w-100 p-2 text-dark border {% if active_stage == 'DELIVER' %}active bg-primary text-white shadow-sm font-weight-bold{% else %}bg-light{% endif %}" id="pills-deliver-tab" data-toggle="pill" data-target="#tab-deliver" data-bs-toggle="pill" data-bs-target="#tab-deliver" type="button" role="tab" aria-controls="tab-deliver" aria-selected="{% if active_stage == 'DELIVER' %}true{% else %}false{% endif %}" style="border-radius: 8px;">
+                <button class="nav-link w-100 p-2 border {% if active_stage == 'DELIVER' %}active text-white shadow-sm font-weight-bold{% else %}bg-light text-dark{% endif %}" id="pills-deliver-tab" data-toggle="pill" data-target="#tab-deliver" data-bs-toggle="pill" data-bs-target="#tab-deliver" type="button" role="tab" aria-controls="tab-deliver" aria-selected="{% if active_stage == 'DELIVER' %}true{% else %}false{% endif %}" style="border-radius: 8px;">
                     <small class="text-uppercase d-block" style="font-size: 0.72rem;">Stage 5</small>
                     <b>DELIVER</b>
                     <span class="badge bg-secondary text-white d-block mt-1">Upcoming</span>
@@ -332,7 +435,7 @@
                                         </div>
                                         {% set current_grp.name = p.career_group %}
                                     {% endif %}
-                                    <div class="form-check d-flex align-items-start mb-2">
+                                    <div class="form-check pathway-item d-flex align-items-start mb-1 {% if p.name in selected_pathway_names %}is-selected{% endif %}">
                                         <input class="form-check-input pathway-checkbox flex-shrink-0 mt-1" type="checkbox" value="{{ p.name }}" id="chk_{{ loop.index }}" {% if p.name in selected_pathway_names %}checked{% endif %} {% if current_stage_num > 1 and (career_choices | length >= 5) %}disabled{% endif %} style="width: 1.15em; height: 1.15em;">
                                         <label class="form-check-label ms-2 mb-0" for="chk_{{ loop.index }}" style="font-size: 0.85rem; display: inline-block; cursor: {% if current_stage_num > 1 and (career_choices | length >= 5) %}not-allowed{% else %}pointer{% endif %}; font-weight: normal; line-height: 1.4;">
                                             {{ p.career_title }}
@@ -358,7 +461,7 @@
                                         </div>
                                         {% set current_emp_grp.name = p.career_group %}
                                     {% endif %}
-                                    <div class="form-check d-flex align-items-start mb-2">
+                                    <div class="form-check pathway-item d-flex align-items-start mb-1 {% if p.name in selected_pathway_names %}is-selected{% endif %}">
                                         <input class="form-check-input pathway-checkbox flex-shrink-0 mt-1" type="checkbox" value="{{ p.name }}" id="chk_{{ loop.index }}" {% if p.name in selected_pathway_names %}checked{% endif %} {% if current_stage_num > 1 and (career_choices | length >= 5) %}disabled{% endif %} style="width: 1.15em; height: 1.15em;">
                                         <label class="form-check-label ms-2 mb-0" for="chk_{{ loop.index }}" style="font-size: 0.85rem; display: inline-block; cursor: {% if current_stage_num > 1 and (career_choices | length >= 5) %}not-allowed{% else %}pointer{% endif %}; font-weight: normal; line-height: 1.4;">
                                             {{ p.career_title }}
@@ -426,7 +529,7 @@
                 <!-- Stage 2 Sub-Nav Tiles / Tabs: Single Flex-Row Auto-Adjusted -->
                 <ul class="nav nav-pills d-flex flex-row flex-nowrap mb-4 p-1 bg-light rounded" id="discover-subtabs" role="tablist" style="border: 1px solid #e2e8f0; overflow-x: auto; gap: 6px;">
                     <li class="nav-item flex-fill text-center" role="presentation" style="min-width: 0;">
-                        <button class="nav-link active font-weight-bold py-2 px-2 text-dark w-100 d-flex flex-column align-items-center justify-content-center text-truncate" id="subtab-goals-btn" data-toggle="pill" data-target="#subtab-goals" data-bs-toggle="pill" data-bs-target="#subtab-goals" type="button" role="tab" style="border-radius: 8px; font-size: 0.9rem;">
+                        <button class="nav-link active font-weight-bold py-2 px-2 text-white w-100 d-flex flex-column align-items-center justify-content-center text-truncate" id="subtab-goals-btn" data-toggle="pill" data-target="#subtab-goals" data-bs-toggle="pill" data-bs-target="#subtab-goals" type="button" role="tab" style="border-radius: 8px; font-size: 0.9rem;">
                             <span class="text-truncate w-100">🎯 Narrow Goals & Coordinators</span>
                             <span class="badge {% if student.narrow_goal_1 %}bg-success{% else %}bg-warning text-dark{% endif %} mt-1" style="font-size: 0.72rem;">
                                 {% if student.narrow_goal_1 %}✓ Auto-Matched{% else %}Action Required{% endif %}
@@ -436,7 +539,7 @@
                     <li class="nav-item flex-fill text-center" role="presentation" style="min-width: 0;">
                         <button class="nav-link font-weight-bold py-2 px-2 text-dark w-100 d-flex flex-column align-items-center justify-content-center text-truncate" id="subtab-forums-btn" data-toggle="pill" data-target="#subtab-forums" data-bs-toggle="pill" data-bs-target="#subtab-forums" type="button" role="tab" style="border-radius: 8px; font-size: 0.9rem;">
                             <span class="text-truncate w-100">🤝 Peer Forums & Circles</span>
-                            <span class="badge bg-primary text-white mt-1" style="font-size: 0.72rem;">{{ relevant_peer_forums | length }} Groups</span>
+                            <span class="badge bg-info text-dark mt-1" style="font-size: 0.72rem;">{{ relevant_peer_forums | length }} Groups</span>
                         </button>
                     </li>
                     <li class="nav-item flex-fill text-center" role="presentation" style="min-width: 0;">
@@ -757,7 +860,7 @@
                 <!-- Stage 3 Sub-Navigation Tabs (Single Row Auto-Adjusting) -->
                 <ul class="nav nav-pills d-flex flex-row flex-nowrap w-100 mb-3 p-1 bg-light rounded" id="decideSubTabs" role="tablist" style="overflow-x: auto; gap: 4px;">
                     <li class="nav-item flex-fill text-center" role="presentation">
-                        <button class="nav-link active py-2 px-2 w-100 font-weight-bold text-dark text-truncate" id="decide-tab-overview" data-bs-toggle="pill" data-toggle="pill" data-bs-target="#decide-pane-overview" data-target="#decide-pane-overview" type="button" role="tab" style="font-size: 0.85rem; border-radius: 8px;">
+                        <button class="nav-link active py-2 px-2 w-100 font-weight-bold text-white text-truncate" id="decide-tab-overview" data-bs-toggle="pill" data-toggle="pill" data-bs-target="#decide-pane-overview" data-target="#decide-pane-overview" type="button" role="tab" style="font-size: 0.85rem; border-radius: 8px;">
                             🏛️ Flagship Event & Overview
                         </button>
                     </li>
@@ -1065,7 +1168,7 @@
                 <!-- Stage 4 Sub-Navigation Tabs (Single Row Auto-Adjusting) -->
                 <ul class="nav nav-pills d-flex flex-row flex-nowrap w-100 mb-3 p-1 bg-light rounded" id="developSubTabs" role="tablist" style="overflow-x: auto; gap: 4px;">
                     <li class="nav-item flex-fill text-center" role="presentation">
-                        <button class="nav-link active py-2 px-2 w-100 font-weight-bold text-dark text-truncate" id="develop-tab-actionplan" data-bs-toggle="pill" data-toggle="pill" data-bs-target="#develop-pane-actionplan" data-target="#develop-pane-actionplan" type="button" role="tab" style="font-size: 0.85rem; border-radius: 8px;">
+                        <button class="nav-link active py-2 px-2 w-100 font-weight-bold text-white text-truncate" id="develop-tab-actionplan" data-bs-toggle="pill" data-toggle="pill" data-bs-target="#develop-pane-actionplan" data-target="#develop-pane-actionplan" type="button" role="tab" style="font-size: 0.85rem; border-radius: 8px;">
                             📋 Joint Action Plan & Milestones
                         </button>
                     </li>
@@ -1464,7 +1567,7 @@
                 <!-- Stage 5 Sub-Navigation Tabs (Single Row Auto-Adjusting) -->
                 <ul class="nav nav-pills d-flex flex-row flex-nowrap w-100 mb-3 p-1 bg-light rounded" id="deliverSubTabs" role="tablist" style="overflow-x: auto; gap: 4px;">
                     <li class="nav-item flex-fill text-center" role="presentation">
-                        <button class="nav-link active py-2 px-2 w-100 font-weight-bold text-dark text-truncate" id="deliver-tab-testprep" data-bs-toggle="pill" data-toggle="pill" data-bs-target="#deliver-pane-testprep" data-target="#deliver-pane-testprep" type="button" role="tab" style="font-size: 0.85rem; border-radius: 8px;">
+                        <button class="nav-link active py-2 px-2 w-100 font-weight-bold text-white text-truncate" id="deliver-tab-testprep" data-bs-toggle="pill" data-toggle="pill" data-bs-target="#deliver-pane-testprep" data-target="#deliver-pane-testprep" type="button" role="tab" style="font-size: 0.85rem; border-radius: 8px;">
                             🎯 Test Prep & Graduation
                         </button>
                     </li>
@@ -2005,16 +2108,16 @@
                             <h5 class="font-weight-bold text-dark mb-2">How consistently did you follow a fixed daily study routine?</h5>
                             <p class="text-muted small mb-3">Rate your daily study discipline and timetable adherence.</p>
                             <div class="d-grid gap-2 text-start max-w-md mx-auto" style="max-width: 420px;">
-                                <button type="button" class="btn btn-outline-secondary p-2 text-start font-weight-bold btn-sf-routine" data-val="2">
+                                <button type="button" class="btn p-2 text-start font-weight-bold btn-sf-routine" data-val="2">
                                     🔴 Irregular (studied 1-2 days/week)
                                 </button>
-                                <button type="button" class="btn btn-outline-primary p-2 text-start font-weight-bold btn-sf-routine" data-val="3">
+                                <button type="button" class="btn p-2 text-start font-weight-bold btn-sf-routine" data-val="3">
                                     🟡 Steady (fixed routine 3-4 days/week)
                                 </button>
-                                <button type="button" class="btn btn-outline-success p-2 text-start font-weight-bold btn-sf-routine" data-val="4">
+                                <button type="button" class="btn p-2 text-start font-weight-bold btn-sf-routine" data-val="4">
                                     🟢 Disciplined (consistent 5-6 days/week)
                                 </button>
-                                <button type="button" class="btn btn-outline-success p-2 text-start font-weight-bold btn-sf-routine" data-val="5">
+                                <button type="button" class="btn p-2 text-start font-weight-bold btn-sf-routine" data-val="5">
                                     🌟 Exceptional (daily time-blocking & routine)
                                 </button>
                             </div>
@@ -2061,8 +2164,16 @@
         const studentId = "{{ student_id }}";
         const token = "{{ access_key }}";
 
-        // Tab Switching Support (handles Bootstrap 4, Bootstrap 5, and vanilla fallback)
-        const tabButtons = document.querySelectorAll('#pills-tab button, #pills-tab a, #discover-subtabs button, #discover-subtabs a');
+        // Tab Switching Support (handles Bootstrap 4, Bootstrap 5, and vanilla fallback across all stage tabs & sub-tabs)
+        const tabNavSelector = '#pills-tab button, #pills-tab a, #discover-subtabs button, #discover-subtabs a, #decideSubTabs button, #decideSubTabs a, #developSubTabs button, #developSubTabs a, #deliverSubTabs button, #deliverSubTabs a';
+        const navContainerMap = {
+            'pills-tab': '#pills-tabContent',
+            'discover-subtabs': '#discover-subtabs-content',
+            'decideSubTabs': '#decideSubTabContent',
+            'developSubTabs': '#developSubTabContent',
+            'deliverSubTabs': '#deliverSubTabContent'
+        };
+        const tabButtons = document.querySelectorAll(tabNavSelector);
         tabButtons.forEach(function(btn) {
             btn.addEventListener('click', function(e) {
                 e.preventDefault();
@@ -2073,15 +2184,16 @@
                 if (parentNav) {
                     parentNav.querySelectorAll('button, a').forEach(function(b) {
                         b.classList.remove('active', 'bg-primary', 'text-white', 'shadow-sm', 'font-weight-bold');
+                        b.classList.add('text-dark');
+                        if (parentNav.id === 'pills-tab') b.classList.add('bg-light');
                         b.setAttribute('aria-selected', 'false');
                     });
                 }
-                btn.classList.add('active', 'bg-primary', 'text-white', 'shadow-sm', 'font-weight-bold');
+                btn.classList.remove('text-dark', 'bg-light');
+                btn.classList.add('active', 'text-white', 'shadow-sm', 'font-weight-bold');
                 btn.setAttribute('aria-selected', 'true');
 
-                // Determine container: main tab content or discover subtabs content
-                const isSubTab = parentNav && parentNav.id === 'discover-subtabs';
-                const containerSelector = isSubTab ? '#discover-subtabs-content' : '#pills-tabContent';
+                const containerSelector = (parentNav && navContainerMap[parentNav.id]) ? navContainerMap[parentNav.id] : '#pills-tabContent';
                 const tabPanes = document.querySelectorAll(containerSelector + ' > .tab-pane');
                 tabPanes.forEach(function(pane) {
                     pane.classList.remove('show', 'active');
@@ -2154,6 +2266,10 @@
                         saveAlertBox.classList.remove('d-none');
                     }
                     return;
+                }
+                const row = this.closest('.pathway-item');
+                if (row) {
+                    row.classList.toggle('is-selected', this.checked);
                 }
                 if (saveAlertBox) {
                     saveAlertBox.classList.add('d-none');
@@ -2860,10 +2976,8 @@
                 if (parent) {
                     parent.querySelectorAll('.btn-sf-routine').forEach(b => {
                         b.classList.remove('active');
-                        b.style.backgroundColor = '';
                     });
                     btn.classList.add('active');
-                    btn.style.backgroundColor = '#e2e8f0';
                 }
 
                 setTimeout(function() {
