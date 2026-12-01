@@ -311,10 +311,10 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "action": "revisit_stages",
         })
         options.append({
-            "id": "followup_checkin",
-            "label": "📋 Follow-Up Check",
-            "desc": "Quarterly accountability review",
-            "action": "followup_checkin",
+            "id": "monthly_self_eval",
+            "label": "📝 Monthly Self-Eval",
+            "desc": "5-question Success Framework test",
+            "action": "monthly_self_eval",
         })
     elif stage in ("DEVELOP", "DEVELOP/PREPARE"):
         options.append({
