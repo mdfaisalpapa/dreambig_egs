@@ -53,7 +53,7 @@ CAREER_CLUSTERS = [
     },
     {
         "id": "LAW_CORP",
-        "title": "Law, Corp & Consulting",
+        "title": "Law & Consulting",
         "icon": "⚖️",
         "pathways": [
             "Top firms of India - Law / Chartered Accountancy",
@@ -638,9 +638,10 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                     pkey = PATHWAY_TO_KEY.get(p_name, p_name[:15].strip())
                     is_sel = p_name in selected_goals
                     prefix = "✅ " if is_sel else "➕ "
-                    short_lbl = p_name[:24] + ".." if len(p_name) > 26 else p_name
+                    status_desc = "Shortlisted (Tap to Remove)" if is_sel else "Tap to Add to Shortlist"
                     options.append({
-                        "label": f"{prefix}{short_lbl}",
+                        "label": f"{prefix}{p_name}",
+                        "desc": status_desc,
                         "value": f"toggle_goal_{pkey}",
                     })
 
@@ -649,13 +650,27 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                     next_page = 1 if page >= total_pages else page + 1
                     options.append({
                         "label": f"➡️ Next Page ({next_page}/{total_pages})",
+                        "desc": f"View more options ({next_page} of {total_pages})",
                         "value": f"cluster_{cid}_p{next_page}",
                     })
 
                 # Dedicated Back buttons
-                options.append({"label": "🔙 Back to Categories", "value": "select_5_goals"})
-                options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
-                options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
+                options.append({
+                    "label": "🔙 Back to Categories",
+                    "desc": "Return to all 7 career categories",
+                    "value": "select_5_goals",
+                })
+                options.append({
+                    "label": "🔙 Back to Main Menu",
+                    "desc": "Return to bot main menu",
+                    "value": "menu",
+                })
+                options.append({
+                    "label": "📱 Open WebApp",
+                    "desc": "Open 1-click checklist in browser",
+                    "value": "open_webapp",
+                    "url": webapp_url,
+                })
 
                 return {
                     "title": f"{cluster['icon']} {cluster['title']}",
@@ -681,14 +696,24 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         # List all 7 Categories with live selection counts
         for c in CAREER_CLUSTERS:
             count_in_c = sum(1 for p in c["pathways"] if p in selected_goals)
-            count_badge = f" ({count_in_c})" if count_in_c > 0 else ""
+            sel_text = f"{count_in_c} selected" if count_in_c > 0 else "0 selected"
             options.append({
-                "label": f"{c['icon']} {c['title']}{count_badge}",
+                "label": f"{c['icon']} {c['title']}",
+                "desc": f"{len(c['pathways'])} pathways • {sel_text}",
                 "value": f"cluster_{c['id']}",
             })
 
-        options.append({"label": "📱 Open WebApp Checklist", "value": "open_webapp", "url": webapp_url})
-        options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
+        options.append({
+            "label": "📱 Open WebApp Checklist",
+            "desc": "Select via 1-click web checklist",
+            "value": "open_webapp",
+            "url": webapp_url,
+        })
+        options.append({
+            "label": "🔙 Back to Main Menu",
+            "desc": "Return to bot main menu",
+            "value": "menu",
+        })
 
         return {
             "title": "Stage 1: DREAM Goals",
