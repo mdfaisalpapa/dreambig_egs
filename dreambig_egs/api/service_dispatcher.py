@@ -616,8 +616,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 cluster_pathways = cluster["pathways"]
                 sel_in_cluster = [p for p in cluster_pathways if p in selected_goals]
 
-                # Pagination: show up to 6 pathways per page so navigation buttons fit comfortably
-                per_page = 6
+                # Pagination: show up to 5 pathways per page so Back buttons and Save fit guaranteed
+                per_page = 5
                 total_pages = (len(cluster_pathways) + per_page - 1) // per_page
                 start_idx = (page - 1) * per_page
                 page_pathways = cluster_pathways[start_idx : start_idx + per_page]
@@ -648,14 +648,14 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                 if total_pages > 1:
                     next_page = 1 if page >= total_pages else page + 1
                     options.append({
-                        "label": f"➡️ More in this Category ({next_page}/{total_pages})",
+                        "label": f"➡️ Next Page ({next_page}/{total_pages})",
                         "value": f"cluster_{cid}_p{next_page}",
                     })
 
-                options.append({"label": "🔙 All Categories", "value": "select_5_goals"})
-                if len(selected_goals) == 5 and not any(o.get("value") == "save_5_goals" for o in options):
-                    options.append({"label": "💾 Save 5 Goals", "value": "save_5_goals"})
-                options.append({"label": "📱 Open WebApp Checklist", "value": "open_webapp", "url": webapp_url})
+                # Dedicated Back buttons
+                options.append({"label": "🔙 Back to Categories", "value": "select_5_goals"})
+                options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
+                options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
 
                 return {
                     "title": f"{cluster['icon']} {cluster['title']}",
