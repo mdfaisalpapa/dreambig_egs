@@ -16,6 +16,7 @@ from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_parti
     save_narrowed_goals,
     step_back_stage,
     submit_decide_stage,
+    submit_success_framework_eval,
 )
 
 
@@ -210,6 +211,51 @@ def _readonly_stage_response(target_stage_label: str, current_stage_label: str, 
     }
 
 
+def _complete_sf_eval(student: dict, stu_id: str, eval_state: dict, skill_learning: str, webapp_url: str) -> dict:
+    """Persist the 5-question Monthly Self-Evaluation via submit_success_framework_eval and return bot summary."""
+    res = submit_success_framework_eval(
+        student_id=stu_id,
+        access_key=student.get("access_token"),
+        daily_newspaper=eval_state.get("daily_newspaper", 0),
+        routine_discipline=eval_state.get("routine_discipline", 3),
+        skill_learning=skill_learning,
+        pyq_syllabus_reviewed=eval_state.get("pyq_syllabus_reviewed", 0),
+        peer_forum_active=eval_state.get("peer_forum_active", 0),
+    )
+    frappe.cache().delete_value(f"egs_bot_sf_eval:{stu_id}")
+    frappe.cache().delete_value(f"egs_bot_input_state:{stu_id}")
+
+    score = res.get("score", 0)
+    routine_labels = {
+        2: "Irregular (1-2 days/wk)",
+        3: "Steady (3-4 days/wk)",
+        4: "Disciplined (5-6 days/wk)",
+        5: "Exceptional (Daily)",
+    }
+    r_txt = routine_labels.get(int(eval_state.get("routine_discipline", 3)), "Steady")
+    yn = lambda v: "Yes ✅" if int(v or 0) else "No ❌"
+
+    return {
+        "title": "Monthly Self-Evaluation Saved",
+        "prompt": (
+            f"🌟 *Monthly Self-Evaluation Complete!*\n\n"
+            f"📊 *Success Framework Score:* **{score}%**\n\n"
+            f"• 📰 Daily Newspaper: {yn(eval_state.get('daily_newspaper'))}\n"
+            f"• 🔍 PYQ & Syllabus Reviewed: {yn(eval_state.get('pyq_syllabus_reviewed'))}\n"
+            f"• 👥 Peer Forum Active: {yn(eval_state.get('peer_forum_active'))}\n"
+            f"• ⏰ Routine Discipline: {r_txt}\n"
+            f"• 💡 Skill / AI Tool: _{skill_learning or 'None'}_\n\n"
+            f"Synced with your Web Portal dashboard!"
+        ),
+        "sso_url": webapp_url,
+        "options": [
+            {"label": "🔄 Retake Evaluation", "desc": "Update your 5 answers", "value": "monthly_self_eval"},
+            {"label": "📱 View on WebApp", "value": "open_webapp", "url": webapp_url},
+            {"label": "🔙 Back to Main Menu", "value": "menu"},
+        ],
+    }
+
+
 @frappe.whitelist(allow_guest=True)
 @portal_api
 def get_student_service_details(action_id: str, for_user: str = None) -> dict:
@@ -248,6 +294,9 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         "assigned_career_coordinator",
         "chosen_career_domain_2",
         "assigned_career_coordinator_2",
+        "success_framework_score",
+        "sf_last_evaluated_date",
+        "sf_skill_learning",
     ]
     user_key = (for_user or "").strip()
     student = None
@@ -281,7 +330,7 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "toggle_", "save_", "narrow_", "advance_", "choose_", "decide_",
             "revert_", "confirm_", "step_back_", "mentorship", "certificates",
             "coordinator_help", "peer_", "online_", "reg_", "edit_", "cancel_", "open_",
-            "revisit_", "db_coordinators",
+            "revisit_", "db_coordinators", "monthly_self_eval", "sf_",
         )
         act_low = action_id.strip().lower()
         is_known_action = any(act_low == p or act_low.startswith(p) for p in known_prefixes)
@@ -290,6 +339,9 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             frappe.cache().delete_value(input_state_key)
             if action_id == "cancel_vision_promise":
                 action_id = "edit_vision_promise"
+        elif pending_input_state == "AWAITING_SF_SKILL" and not is_known_action:
+            eval_state = frappe.cache().get_value(f"egs_bot_sf_eval:{stu_id}") or {}
+            return _complete_sf_eval(student, stu_id, eval_state, action_id.strip(), webapp_url)
         elif pending_input_state in ("AWAITING_VISION", "AWAITING_PROMISE") and not is_known_action:
             text_val = action_id.strip()
             frappe.cache().delete_value(input_state_key)
@@ -1121,6 +1173,111 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             "sso_url": webapp_url,
             "options": options[:10],
         }
+
+    # --- 2f. Monthly Self-Evaluation Test (5-Question Success Framework Check) ---
+    elif action_id == "monthly_self_eval" or action_id.startswith("sf_q"):
+        if not student:
+            return {"title": "Monthly Self-Evaluation", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        sf_cache_key = f"egs_bot_sf_eval:{student['name']}"
+        eval_state = frappe.cache().get_value(sf_cache_key) or {}
+
+        if action_id == "monthly_self_eval":
+            eval_state = {}
+            frappe.cache().set_value(sf_cache_key, eval_state, expires_in_sec=1800)
+            cur_score = student.get("success_framework_score") or 0
+            last_eval = student.get("sf_last_evaluated_date") or "Not taken yet"
+            return {
+                "title": "Monthly Self-Evaluation (1/5)",
+                "prompt": (
+                    f"🌟 *Monthly Habit & Success Self-Evaluation*\n"
+                    f"📊 *Current Score:* {cur_score}% | *Last Taken:* {last_eval}\n\n"
+                    f"*Question 1 of 5 — Factor 2: Awareness*\n"
+                    f"📰 **Did you read the newspaper or editorial daily this month?**"
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "✅ Yes", "desc": "Read newspaper/editorial daily", "value": "sf_q1_1"},
+                    {"label": "❌ No", "desc": "Skipped daily newspaper reading", "value": "sf_q1_0"},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        if action_id in ("sf_q1_0", "sf_q1_1"):
+            eval_state["daily_newspaper"] = 1 if action_id.endswith("_1") else 0
+            frappe.cache().set_value(sf_cache_key, eval_state, expires_in_sec=1800)
+            return {
+                "title": "Monthly Self-Evaluation (2/5)",
+                "prompt": (
+                    f"*Question 2 of 5 — Factor 4: Syllabus & Aptitude*\n"
+                    f"🔍 **Did you review syllabus & past question papers (PYQs) for your target goals?**"
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "✅ Yes", "desc": "Reviewed syllabus & PYQs", "value": "sf_q2_1"},
+                    {"label": "❌ No", "desc": "Not reviewed yet", "value": "sf_q2_0"},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        if action_id in ("sf_q2_0", "sf_q2_1"):
+            eval_state["pyq_syllabus_reviewed"] = 1 if action_id.endswith("_1") else 0
+            frappe.cache().set_value(sf_cache_key, eval_state, expires_in_sec=1800)
+            return {
+                "title": "Monthly Self-Evaluation (3/5)",
+                "prompt": (
+                    f"*Question 3 of 5 — Factor 2 & 5: Peer Forums*\n"
+                    f"👥 **Are you actively participating in your career peer forum?**"
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "✅ Yes", "desc": "Active in peer forum", "value": "sf_q3_1"},
+                    {"label": "❌ No", "desc": "Not active yet", "value": "sf_q3_0"},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        if action_id in ("sf_q3_0", "sf_q3_1"):
+            eval_state["peer_forum_active"] = 1 if action_id.endswith("_1") else 0
+            frappe.cache().set_value(sf_cache_key, eval_state, expires_in_sec=1800)
+            return {
+                "title": "Monthly Self-Evaluation (4/5)",
+                "prompt": (
+                    f"*Question 4 of 5 — Factor 5: Routine & Discipline*\n"
+                    f"⏰ **How consistently did you follow a fixed daily study routine?**"
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "🔴 Irregular (1-2d)", "desc": "Studied 1-2 days/week", "value": "sf_q4_2"},
+                    {"label": "🟡 Steady (3-4d)", "desc": "Fixed routine 3-4 days/week", "value": "sf_q4_3"},
+                    {"label": "🟢 Disciplined (5-6d)", "desc": "Consistent 5-6 days/week", "value": "sf_q4_4"},
+                    {"label": "🌟 Exceptional (Daily)", "desc": "Daily time-blocking & routine", "value": "sf_q4_5"},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        if action_id in ("sf_q4_2", "sf_q4_3", "sf_q4_4", "sf_q4_5"):
+            eval_state["routine_discipline"] = int(action_id.rsplit("_", 1)[-1])
+            frappe.cache().set_value(sf_cache_key, eval_state, expires_in_sec=1800)
+            frappe.cache().set_value(f"egs_bot_input_state:{student['name']}", "AWAITING_SF_SKILL", expires_in_sec=900)
+            prev_skill = student.get("sf_skill_learning") or "None"
+            return {
+                "title": "Monthly Self-Evaluation (5/5)",
+                "prompt": (
+                    f"*Question 5 of 5 — Factor 3: Skills & Mindset*\n"
+                    f"💡 **Which specific new skill or AI tool did you learn this month?**\n\n"
+                    f"_(Last recorded: {prev_skill})_\n\n"
+                    f"✍️ Type and send the skill name (e.g., _Python, Prompt Engineering, Public Speaking_), or tap **Skip / None** below:"
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "⏭️ Skip / None", "desc": "Submit evaluation without new skill", "value": "sf_q5_none"},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        if action_id == "sf_q5_none":
+            return _complete_sf_eval(student, student["name"], eval_state, "None", webapp_url)
 
     # --- 3. Follow-Up Check-In Flow (Layer 2: Nudge & Self-Assessment) ---
     elif action_id in ("check_in", "followup_checkin"):
