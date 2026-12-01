@@ -711,6 +711,8 @@ def auto_match_coordinator_for_goal(goal_name, student_institution=None):
 
 	if any(k in goal_name_lower for k in ("civil services", "ias/ips", "upsc cse")):
 		matched_domain = "Civil Services (UPSC CSE)"
+	elif any(k in goal_name_lower for k in ("forest", "economic", "engg.", "statistical")):
+		matched_domain = "UPSC Specialized Services"
 	elif any(k in goal_name_lower for k in ("defence", "army", "air staff", "naval staff", "paramilitary")):
 		matched_domain = "Defence and Uniformed Services"
 	elif any(k in goal_name_lower for k in ("judiciary", "lawyer", "judge", "legal", "supreme court", "high court")):
@@ -723,15 +725,15 @@ def auto_match_coordinator_for_goal(goal_name, student_institution=None):
 		matched_domain = "Consulting & Think tanks"
 	elif any(k in goal_name_lower for k in ("arts", "journalism", "sports", "author", "creative")):
 		matched_domain = "Arts, Journalism, Sports, and Creative Careers"
-	elif any(k in goal_name_lower for k in ("unicorn", "startup", "entrepreneur", "business", "manufactur", "company", "bank", "finance", "hospital", "school")):
+	elif any(k in goal_name_lower for k in ("unicorn", "startup", "entrepreneur", "business", "manufactur", "company", "bank", "finance", "hospital", "school", "zakat", "ngo", "civil society")):
 		matched_domain = "Entrepreneurship, Business and Institution Building"
-	elif any(k in goal_name_lower for k in ("isro", "drdo", "csir", "professor", "scientist", "academic", "research", "university", "aicte", "ugc", "icmr", "icar")):
+	elif any(k in goal_name_lower for k in ("isro", "drdo", "csir", "professor", "scientist", "academic", "research", "university", "aicte", "ugc", "icmr", "icar", "nobel", "vigyan", "islamic scholarship")):
 		matched_domain = "Higher Education & Research (India)"
 	elif "consulting" in c_group:
 		matched_domain = "Consulting & Think tanks"
-	elif "entrepreneurship" in c_group or "institution" in c_group or "trade" in c_group:
+	elif "entrepreneurship" in c_group or "institution" in c_group or "trade" in c_group or "social" in c_group:
 		matched_domain = "Entrepreneurship, Business and Institution Building"
-	elif "academic" in c_group or "scientific" in c_group or "inventions" in c_group:
+	elif "academic" in c_group or "scientific" in c_group or "inventions" in c_group or "religious" in c_group:
 		matched_domain = "Higher Education & Research (India)"
 	elif "defence" in c_group:
 		matched_domain = "Defence and Uniformed Services"
@@ -739,12 +741,12 @@ def auto_match_coordinator_for_goal(goal_name, student_institution=None):
 		matched_domain = "Arts, Journalism, Sports, and Creative Careers"
 	elif "law" in c_group:
 		matched_domain = "Judiciary/Legal Profession"
-	elif "govt" in c_group:
+	elif "government" in c_group or "govt" in c_group or "political" in c_group:
 		matched_domain = "UPSC Specialized Services"
 	else:
 		matched_domain = "Entrepreneurship, Business and Institution Building"
 
-	# Match coordinator for this domain (prefer same institution if available)
+	# 1. Exact career_domain match (prefer student's institution)
 	coordinator_name = None
 	if student_institution:
 		local_coords = frappe.get_all("EGS Coordinator", filters={"career_domain": matched_domain, "institution": student_institution}, limit=1)
@@ -755,6 +757,47 @@ def auto_match_coordinator_for_goal(goal_name, student_institution=None):
 		coords = frappe.get_all("EGS Coordinator", filters={"career_domain": matched_domain}, limit=1)
 		if coords:
 			coordinator_name = coords[0].name
+
+	# 2. Fallback: match by coordinator designation / name keywords when career_domain is unset
+	if not coordinator_name:
+		domain_kw_map = {
+			"Civil Services (UPSC CSE)": ("ias", "ips", "irs", "collector", "chief secretary", "dgp"),
+			"UPSC Specialized Services": ("ifs", "forest", "fisheries", "commissioner", "ias", "irs"),
+			"State/Provincial Civil Services": ("ias", "ips", "public services", "secretary"),
+			"Defence and Uniformed Services": ("lt. gen", "brig.", "army", "vsm", "pvsm", "avsm"),
+			"Judiciary/Legal Profession": ("justice", "judge", "high court", "lawyer", "tribunal"),
+			"Higher Education & Research (India)": ("prof.", "vice-chancellor", "vc ", "dean", "professor", "registrar"),
+			"Higher Education & Research Abroad": ("international studies", "prof.", "vice-chancellor", "dean"),
+			"Consulting & Think tanks": ("strategy", "planning", "ias", "prof."),
+			"Arts, Journalism, Sports, and Creative Careers": ("writer", "booker", "activist"),
+			"Entrepreneurship, Business and Institution Building": ("operations", "strategy", "lead", "planning", "manager", "ias"),
+		}
+		kws = domain_kw_map.get(matched_domain, ("ias", "prof.", "chief"))
+		all_coords = frappe.get_all(
+			"EGS Coordinator",
+			fields=["name", "coordinator_name", "designation", "institution", "role"],
+		)
+		best_score = -1
+		for c in all_coords:
+			text = f"{c.coordinator_name or ''} {c.designation or ''}".lower()
+			score = sum(2 for kw in kws if kw in text)
+			if score > 0:
+				if student_institution and c.institution == student_institution:
+					score += 3
+				if c.role == "Chief Coordinator":
+					score += 1
+				if score > best_score:
+					best_score = score
+					coordinator_name = c.name
+
+		# 3. Ultimate fallback: institution coordinator or first Chief Coordinator
+		if not coordinator_name and all_coords:
+			inst_match = [c for c in all_coords if student_institution and c.institution == student_institution]
+			if inst_match:
+				coordinator_name = inst_match[0].name
+			else:
+				chiefs = [c for c in all_coords if c.role == "Chief Coordinator"]
+				coordinator_name = chiefs[0].name if chiefs else all_coords[0].name
 
 	return matched_domain, coordinator_name
 
