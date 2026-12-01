@@ -244,9 +244,15 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "action": "view_shortlist",
         })
         options.append({
+            "id": "narrow_goals",
+            "label": "🎯 Narrow 1-2 Goals",
+            "desc": "Pick 1-2 front-runners & match mentor",
+            "action": "narrow_goals",
+        })
+        options.append({
             "id": "advance_decide",
             "label": "🎯 Move to Stage 3",
-            "desc": "Finalize 1 goal & advance to DECIDE",
+            "desc": "Finalize goal & advance to DECIDE",
             "action": "advance_decide",
         })
         options.append({

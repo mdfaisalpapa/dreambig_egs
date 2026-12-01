@@ -10,6 +10,7 @@ from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_parti
     advance_to_develop,
     get_effective_5ds_stage,
     revert_5ds_stage,
+    save_narrowed_goals,
     step_back_stage,
     submit_decide_stage,
 )
@@ -135,57 +136,46 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
     if not action_id:
         frappe.throw("Parameter 'action_id' is required")
 
+    student_fields = [
+        "name",
+        "student_name",
+        "student_email",
+        "phone_number",
+        "guardian_phone_number",
+        "current_5ds_stage",
+        "event_status",
+        "access_token",
+        "city",
+        "course",
+        "university_college",
+        "event",
+        "final_chosen_career_goal",
+        "personal_vision_statement",
+        "a_promise_to_self",
+        "food_coupon_code",
+        "food_coupon_issued",
+        "date_of_decision",
+        "narrow_goal_1",
+        "narrow_goal_2",
+        "chosen_career_domain",
+        "assigned_career_coordinator",
+        "chosen_career_domain_2",
+        "assigned_career_coordinator_2",
+    ]
     user_key = (for_user or "").strip()
     student = None
     if user_key:
         student = frappe.db.get_value(
             "EGS Student Participant",
             {"name": user_key},
-            [
-                "name",
-                "student_name",
-                "student_email",
-                "phone_number",
-                "guardian_phone_number",
-                "current_5ds_stage",
-                "event_status",
-                "access_token",
-                "city",
-                "course",
-                "university_college",
-                "event",
-                "final_chosen_career_goal",
-                "personal_vision_statement",
-                "a_promise_to_self",
-                "food_coupon_code",
-                "food_coupon_issued",
-                "date_of_decision",
-            ],
+            student_fields,
             as_dict=True,
         )
         if not student:
             student = frappe.db.get_value(
                 "EGS Student Participant",
                 {"student_email": user_key},
-                [
-                    "name",
-                    "student_name",
-                    "student_email",
-                    "phone_number",
-                    "guardian_phone_number",
-                    "current_5ds_stage",
-                    "event_status",
-                    "access_token",
-                    "city",
-                    "course",
-                    "university_college",
-                    "final_chosen_career_goal",
-                    "personal_vision_statement",
-                    "a_promise_to_self",
-                    "food_coupon_code",
-                    "food_coupon_issued",
-                    "date_of_decision",
-                ],
+                student_fields,
                 as_dict=True,
             )
 
@@ -331,23 +321,184 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         eff_stage = get_effective_5ds_stage(student, len(choices))
         stage_label = STAGE_BADGES.get(eff_stage, eff_stage)
 
+        narrow_str = ""
+        if student.get("narrow_goal_1"):
+            n_list = [f"  ⭐ Choice 1: **{student.get('narrow_goal_1')}**"]
+            if student.get("narrow_goal_2"):
+                n_list.append(f"  🌟 Choice 2: **{student.get('narrow_goal_2')}**")
+            narrow_str = "\n\n*Front-Runners (1–2):*\n" + "\n".join(n_list)
+
         prompt = (
             f"📋 *Stage 2: DISCOVER — Career Shortlist*\n"
             f"🏷️ *Current Stage:* {stage_label}\n\n"
-            f"*Your Top {len(choices)} Career Pathways:*\n{shortlist_str}\n\n"
-            f"Explore these careers with coordinators & peer forums, or finalize your 1 goal to move to **Stage 3: DECIDE**."
+            f"*Your Top {len(choices)} Career Pathways:*\n{shortlist_str}{narrow_str}\n\n"
+            f"Narrow down to **1–2 front-runners** to auto-match Career Coordinators, or finalize your Stage 3 goal."
         )
         return {
             "title": "Career Shortlist",
             "prompt": prompt,
             "sso_url": webapp_url,
             "options": [
-                {"label": "🎯 Move to Stage 3", "desc": "Finalize 1 goal -> DECIDE", "value": "advance_decide"},
+                {"label": "🎯 Narrow 1-2 Goals", "desc": "Pick 1-2 front-runners & match mentor", "value": "narrow_goals"},
+                {"label": "🎯 Move to Stage 3", "desc": "Finalize goal -> DECIDE", "value": "advance_decide"},
                 {"label": "✏️ Edit 5 Goals", "desc": "Modify top 5 goals (Stage 1)", "value": "select_5_goals"},
                 {"label": "📋 Follow-Up Check", "desc": "Log self-assessment check-in", "value": "followup_checkin"},
                 {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
                 {"label": "🔙 Back to Main Menu", "value": "menu"},
             ],
+        }
+
+    # --- 2c. Narrow 5 Goals to 1-2 Front-Runners & Auto-Match Coordinators (Stage 2: DISCOVER) ---
+    elif action_id in ("narrow_goals", "save_narrow_bot") or action_id.startswith("toggle_narrow_"):
+        if not student:
+            return {"title": "Narrow 1-2 Goals", "prompt": "⚠️ Student record required.", "options": [{"label": "🔙 Back", "value": "menu"}]}
+
+        choices = frappe.get_all(
+            "EGS Student Career Choice",
+            filters={"parent": student["name"], "parenttype": "EGS Student Participant"},
+            fields=["career_pathway"],
+            order_by="idx asc",
+        )
+        shortlisted = [c["career_pathway"] for c in choices if c.get("career_pathway")]
+        if not shortlisted:
+            return {
+                "title": "Narrow 1-2 Goals",
+                "prompt": "⚠️ Please select your 5 career goals in **Stage 1: DREAM** first.",
+                "options": [
+                    {"label": "💭 Select 5 Goals", "value": "select_5_goals"},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        front_runners = []
+        if student.get("narrow_goal_1"):
+            front_runners.append(student["narrow_goal_1"])
+        if student.get("narrow_goal_2") and student["narrow_goal_2"] not in front_runners:
+            front_runners.append(student["narrow_goal_2"])
+
+        if action_id.startswith("toggle_narrow_"):
+            try:
+                idx = int(action_id[len("toggle_narrow_"):].strip())
+                target = shortlisted[idx]
+            except Exception:
+                target = None
+
+            if target:
+                if target in front_runners:
+                    front_runners.remove(target)
+                else:
+                    if len(front_runners) >= 2:
+                        return {
+                            "title": "Narrow 1-2 Goals",
+                            "prompt": (
+                                f"⚠️ *Maximum 2 Front-Runners Selected (2/2)*\n\n"
+                                f"1. ⭐ {front_runners[0]}\n"
+                                f"2. 🌟 {front_runners[1]}\n\n"
+                                f"Remove one below or tap **Save & Match Mentors**."
+                            ),
+                            "options": [
+                                {"label": "💾 Save & Match Mentors", "desc": "Auto-pair Career Coordinators", "value": "save_narrow_bot"},
+                                {"label": "🔙 Back to Choices", "desc": "Edit 1-2 front-runners", "value": "narrow_goals"},
+                                {"label": "🔙 Back to Main Menu", "value": "menu"},
+                            ],
+                        }
+                    front_runners.append(target)
+
+                # Sync front_runners immediately to DB so Bot & Web Portal match
+                g1 = front_runners[0] if len(front_runners) >= 1 else None
+                g2 = front_runners[1] if len(front_runners) >= 2 else None
+                if g1:
+                    save_narrowed_goals(student["name"], student.get("access_token"), g1, g2)
+                else:
+                    frappe.db.set_value(
+                        "EGS Student Participant",
+                        student["name"],
+                        {
+                            "narrow_goal_1": None,
+                            "narrow_goal_2": None,
+                            "chosen_career_domain": None,
+                            "assigned_career_coordinator": None,
+                            "registered_coordinator_goal": None,
+                            "chosen_career_domain_2": None,
+                            "assigned_career_coordinator_2": None,
+                            "registered_coordinator_goal_2": None,
+                        },
+                    )
+                    frappe.db.commit()
+
+        if action_id == "save_narrow_bot":
+            if not front_runners:
+                return {
+                    "title": "Narrow 1-2 Goals",
+                    "prompt": "⚠️ Please select at least **1** (up to **2**) front-runner goals before saving.",
+                    "options": [
+                        {"label": "🎯 Pick 1-2 Goals", "value": "narrow_goals"},
+                        {"label": "🔙 Back to Main Menu", "value": "menu"},
+                    ],
+                }
+            res = save_narrowed_goals(
+                student["name"],
+                student.get("access_token"),
+                front_runners[0],
+                front_runners[1] if len(front_runners) > 1 else None,
+            )
+            c1 = res.get("coordinator_1") or "Auto-matching in progress"
+            c2 = res.get("coordinator_2")
+            coord_lines = f"• *Choice 1:* **{res.get('narrow_goal_1')}**\n  👨‍🏫 Coordinator: _{c1}_"
+            if res.get("narrow_goal_2"):
+                coord_lines += f"\n• *Choice 2:* **{res.get('narrow_goal_2')}**\n  👨‍🏫 Coordinator: _{c2 or 'Auto-matching in progress'}_"
+
+            return {
+                "title": "Front-Runners Saved",
+                "prompt": (
+                    f"✅ *Front-Runner Goals Saved & Matched!*\n\n"
+                    f"{coord_lines}\n\n"
+                    f"When you're ready to commit to your final goal, move to **Stage 3: DECIDE**."
+                ),
+                "sso_url": webapp_url,
+                "options": [
+                    {"label": "🎯 Move to Stage 3", "desc": "Finalize 1 goal -> DECIDE", "value": "advance_decide"},
+                    {"label": "✏️ Edit 1-2 Goals", "desc": "Adjust front-runner choices", "value": "narrow_goals"},
+                    {"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url},
+                    {"label": "🔙 Back to Main Menu", "value": "menu"},
+                ],
+            }
+
+        sel_lines = []
+        if len(front_runners) >= 1:
+            sel_lines.append(f"  ⭐ Choice 1: {front_runners[0]}")
+        if len(front_runners) >= 2:
+            sel_lines.append(f"  🌟 Choice 2: {front_runners[1]}")
+        sel_display = "\n".join(sel_lines) if sel_lines else "  _(None selected yet — pick 1 or 2 below)_"
+
+        prompt = (
+            f"🎯 *Stage 2: DISCOVER — Narrow to 1–2 Front-Runners*\n\n"
+            f"Select **1 or 2 primary goals** from your 5 choices to pair with Career Coordinators:\n\n"
+            f"*Selected ({len(front_runners)}/2):*\n{sel_display}"
+        )
+        options = []
+        if front_runners:
+            options.append({"label": "💾 Save & Match", "desc": "Confirm 1-2 goals & pair mentors", "value": "save_narrow_bot"})
+
+        for idx, g in enumerate(shortlisted[:5]):
+            is_sel = g in front_runners
+            prefix = "✅ " if is_sel else "➕ "
+            short_lbl = g[:19] + ".." if len(g) > 21 else g
+            options.append({
+                "label": f"{prefix}{short_lbl}",
+                "desc": ("Shortlisted (Tap to Remove)" if is_sel else "Tap to Select as Front-Runner") + f" • {g[:35]}",
+                "value": f"toggle_narrow_{idx}",
+            })
+
+        options.append({"label": "🎯 Move to Stage 3", "desc": "Finalize 1 goal -> DECIDE", "value": "advance_decide"})
+        options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
+        options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
+
+        return {
+            "title": "Narrow 1-2 Goals",
+            "prompt": prompt,
+            "sso_url": webapp_url,
+            "options": options[:10],
         }
 
     # --- 3. Follow-Up Check-In Flow (Layer 2: Nudge & Self-Assessment) ---
@@ -847,21 +998,34 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
                     ],
                 }
 
+            n1 = student.get("narrow_goal_1")
+            n2 = student.get("narrow_goal_2")
+            front_banner = ""
+            if n1:
+                front_banner = f"*Your Front-Runners:*\n  ⭐ {n1}"
+                if n2:
+                    front_banner += f"\n  🌟 {n2}"
+                front_banner += "\n\n"
+
             goal_lines = "\n".join([f"  {idx+1}. {g}" for idx, g in enumerate(shortlisted)])
             prompt = (
                 f"🎯 *Move to Stage 3: DECIDE*\n\n"
-                f"Choose **1 primary career goal** from your shortlist below to commit and advance to **Stage 3: DECIDE**:\n\n"
+                f"{front_banner}"
+                f"Choose **1 primary career goal** from your shortlist below to commit and advance to **Stage 3: DECIDE** "
+                f"(or narrow to 1–2 front-runners first):\n\n"
                 f"{goal_lines}\n\n"
                 f"_(You can also customize your Vision & Promise in the WebApp anytime.)_"
             )
             options = []
             for idx, g in enumerate(shortlisted[:5]):
-                short_lbl = g[:18] + ".." if len(g) > 20 else g
+                star = "⭐ " if g == n1 else ("🌟 " if g == n2 else f"{idx+1}. ")
+                short_lbl = g[:17] + ".." if len(g) > 19 else g
                 options.append({
-                    "label": f"{idx+1}. {short_lbl}",
+                    "label": f"{star}{short_lbl}",
                     "desc": g[:72],
                     "value": f"decide_pick_{idx}",
                 })
+            options.append({"label": "🎯 Narrow 1-2 Goals", "desc": "Pick 1-2 front-runners first", "value": "narrow_goals"})
             options.append({"label": "🔙 Back to Stage 2", "desc": "Return to DISCOVER shortlist", "value": "view_shortlist"})
             options.append({"label": "📱 Open WebApp", "value": "open_webapp", "url": webapp_url})
             options.append({"label": "🔙 Back to Main Menu", "value": "menu"})
