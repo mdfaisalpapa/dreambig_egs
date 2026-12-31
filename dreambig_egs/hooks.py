@@ -227,7 +227,7 @@ scheduler_events = {
 # Request Events
 # ----------------
 # before_request = ["dreambig_egs.utils.before_request"]
-# after_request = ["dreambig_egs.utils.after_request"]
+after_request = ["dreambig_egs.hooks_utils.add_security_headers"]
 
 # Job Events
 # ----------

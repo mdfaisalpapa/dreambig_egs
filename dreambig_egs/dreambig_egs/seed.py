@@ -35,6 +35,8 @@ COORDINATORS = [
     {"name": "Justice Allah Raham", "role": "Chief Coordinator", "city": "Delhi", "institution": "India Islamic Cultural Centre", "designation": "Former Judge Allahabad High Court & Former Chairperson UP Public Services Tribunal"},
     {"name": "Janab Mohammed Najeeb Ashraf Choudhary IRS Retd.", "role": "Chief Coordinator", "city": "Delhi", "institution": "India Islamic Cultural Centre", "designation": "Former Chief Commissioner of Income Tax New Delhi & Former Pro-VC and Registrar, Jamia Millia Islamia"},
     {"name": "Lt. Gen. Zameer Uddin Shah Retd.", "role": "Chief Coordinator", "city": "Delhi", "institution": "India Islamic Cultural Centre", "designation": "PVSM, SM, VSM, Former Deputy Chief of Indian Army Staff & Former VC, AMU"},
+    # NOTE: Personal contact numbers intentionally omitted from public seed data.
+    # Populate coordinator contact numbers via Desk or a private site-specific import.
     {"name": "Janab Intisar A. Siddiqui", "role": "Coordinator", "city": "Delhi", "institution": "India Islamic Cultural Centre", "designation": "Former Fisheries Development Commissioner (i/c), Government of India"},
     {"name": "Prof. Haseena Hashia", "role": "Coordinator", "city": "Delhi", "institution": "Jamia Millia Islamia", "designation": "Retd. Professor, Geography Dept, Jamia Millia Islamia"},
     {"name": "Janab Mohammed Nausherawan", "role": "Coordinator", "city": "Delhi", "institution": "India Islamic Cultural Centre", "designation": "PA to President & Manager HR Admin, IICC"},

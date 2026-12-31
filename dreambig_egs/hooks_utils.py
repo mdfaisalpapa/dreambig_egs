@@ -20,3 +20,48 @@ def update_website_context(context):
 	if "manifest.json" not in existing:
 		context["head_html"] = existing + "\n" + PWA_HEAD_HTML
 	return context
+
+
+def add_security_headers(response=None):
+	"""
+	Adds security headers (CSP, Permissions-Policy), removes deprecated X-XSS-Protection,
+	and enforces the Secure attribute on Set-Cookie headers over HTTPS.
+	"""
+	if response is None:
+		return
+
+	headers = response.headers
+
+	# Content-Security-Policy (allows Frappe inline assets and Telegram WebApp SDK)
+	if "Content-Security-Policy" not in headers:
+		headers["Content-Security-Policy"] = (
+			"default-src 'self'; "
+			"script-src 'self' 'unsafe-inline' 'unsafe-eval' https://telegram.org; "
+			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+			"font-src 'self' https://fonts.gstatic.com data:; "
+			"img-src 'self' data: https:; "
+			"connect-src 'self' https:; "
+			"frame-ancestors 'self' https://web.telegram.org https://*.telegram.org;"
+		)
+
+	headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	headers.pop("X-XSS-Protection", None)
+
+	# Ensure cookies carry Secure when served over HTTPS (direct or via Cloudflare/proxy)
+	req = getattr(frappe.local, "request", None)
+	is_https = False
+	if req:
+		xf_proto = (frappe.get_request_header("X-Forwarded-Proto") or "").lower()
+		is_https = req.scheme == "https" or xf_proto == "https"
+
+	if is_https:
+		cookies = headers.getlist("Set-Cookie")
+		if cookies:
+			updated = []
+			for c in cookies:
+				if "secure" not in c.lower():
+					c = f"{c}; Secure"
+				updated.append(c)
+			del headers["Set-Cookie"]
+			for c in updated:
+				headers.add("Set-Cookie", c)

@@ -3,7 +3,7 @@
 
 import frappe
 from frappe.utils import get_url
-from dreambig_egs.api.utils import portal_api
+from dreambig_egs.api.utils import check_rate_limit, portal_api, require_bot_hmac
 from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant import (
     STAGE_BADGES,
     get_effective_5ds_stage,
@@ -21,8 +21,11 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
     :param for_user: Student email or student ID
     :param channel: Optional channel type ('whatsapp', 'telegram')
     """
+    require_bot_hmac()
     user_key = (for_user or "").strip()
     channel_key = (channel or "").strip().lower()
+    if user_key:
+        check_rate_limit(f"menu:{user_key}", limit=60, window_sec=60)
 
     # Unauthenticated / Guest state (Layer 1: Register in the room)
     if not user_key or user_key.lower() in ("guest", "none", "null", "undefined"):
@@ -85,7 +88,6 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "phone_number",
             "current_5ds_stage",
             "event_status",
-            "access_token",
             "city",
             "course",
             "university_college",
@@ -104,7 +106,6 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
                 "phone_number",
                 "current_5ds_stage",
                 "event_status",
-                "access_token",
                 "city",
                 "course",
                 "university_college",
@@ -130,8 +131,8 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
         }
 
     event_status = student.get("event_status") or "Registered"
-    token = student.get("access_token") or ""
     stu_id = student.get("name")
+    portal_url = f"{get_url()}/my-dream-big"
     student_name = student.get("student_name") or "Student"
 
     # Fetch student's shortlisted goals count
@@ -171,7 +172,7 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "label": "📱 Open WebApp",
             "desc": "View Event Details & Registration",
             "action": "open_webapp",
-            "url": f"{get_url()}/my-dream-big?id={stu_id}&key={token}",
+            "url": portal_url,
         })
         options.append({
             "id": "logout",
@@ -216,7 +217,7 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
             "label": "📱 Open WebApp",
             "desc": "Interactive 5Ds Dashboard",
             "action": "open_webapp",
-            "url": f"{get_url()}/my-dream-big?id={stu_id}&key={token}",
+            "url": portal_url,
         })
         options.append({
             "id": "logout",
@@ -391,7 +392,7 @@ def get_student_menu(for_user: str = None, channel: str = None) -> dict:
         "label": "📱 Open WebApp",
         "desc": "Interactive PWA Dashboard",
         "action": "open_webapp",
-        "url": f"{get_url()}/my-dream-big?id={stu_id}&key={token}",
+        "url": portal_url,
     })
     options.append({
         "id": "logout",

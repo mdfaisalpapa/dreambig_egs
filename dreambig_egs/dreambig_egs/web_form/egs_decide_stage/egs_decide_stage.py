@@ -11,7 +11,8 @@ def get_context(context):
 			["name", "access_token"],
 			as_dict=True,
 		)
-		if student and student.access_token == access_key:
+		from dreambig_egs.api.utils import verify_access_token
+		if student and verify_access_token(student.access_token, access_key):
 			frappe.form_dict.name = student_id
 			try:
 				context.doc = frappe.get_doc("EGS Student Participant", student_id)

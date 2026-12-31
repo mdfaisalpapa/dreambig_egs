@@ -2,28 +2,55 @@
 
 {% block page_content %}
 <div class="container my-5" style="max-width: 520px;">
-    {% if auto_checkin %}
-    <div class="card shadow-sm border-0 text-center p-5 bg-white" style="border-radius: 14px;">
+    {% if has_credentials %}
+    <div class="card shadow-sm border-0 text-center p-4 p-md-5 bg-white" style="border-radius: 14px;">
         <div class="mb-3">
-            <span style="font-size: 3.5rem;">✅</span>
+            <span style="font-size: 3rem;">🎟️</span>
         </div>
-        <h3 class="font-weight-bold text-success mb-2">{{ _("Check-In Successful!") }}</h3>
+        <h3 class="font-weight-bold text-dark mb-2">{{ _("Confirm Event Check-In") }}</h3>
         <p class="text-muted mb-4">
-            Welcome, <b>{{ student_name }}</b>! You are checked in for the physical event. Redirecting to your dashboard...
+            {{ _("Click the button below to confirm your attendance for the event and unlock your dashboard.") }}
         </p>
-        <div class="spinner-border text-primary my-2" role="status">
-            <span class="visually-hidden">Loading...</span>
-        </div>
-        <div class="mt-4">
-            <a href="{{ redirect_url }}" class="btn btn-primary font-weight-bold px-4 py-2" style="border-radius: 8px;">
-                {{ _("Open My Dashboard Now") }}
-            </a>
-        </div>
+        <div id="checkin-confirm-alert" class="alert d-none mb-3 py-2" role="alert"></div>
+        <button type="button" id="btn-confirm-checkin" class="btn btn-primary btn-lg w-100 font-weight-bold" style="border-radius: 8px;" onclick="confirm_event_checkin()">
+            {{ _("Confirm Check-In") }}
+        </button>
     </div>
     <script>
-        setTimeout(function() {
-            window.location.href = "{{ redirect_url }}";
-        }, 1200);
+        function confirm_event_checkin() {
+            var btn = document.getElementById('btn-confirm-checkin');
+            var alertBox = document.getElementById('checkin-confirm-alert');
+            btn.disabled = true;
+            btn.innerText = '{{ _("Checking in...") }}';
+            alertBox.className = 'alert d-none mb-3 py-2';
+            frappe.call({
+                method: "dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant.event_checkin",
+                args: {
+                    student_id: {{ student_id | tojson }},
+                    token: {{ token | tojson }}
+                },
+                callback: function(r) {
+                    if (r.message && r.message.status === 'success') {
+                        alertBox.className = 'alert alert-success mb-3 py-2 text-center';
+                        alertBox.innerText = r.message.message || '{{ _("Checked in successfully! Redirecting...") }}';
+                        setTimeout(function() {
+                            window.location.href = "/my-dream-big?id=" + encodeURIComponent({{ student_id | tojson }}) + "&key=" + encodeURIComponent({{ token | tojson }});
+                        }, 800);
+                    } else {
+                        btn.disabled = false;
+                        btn.innerText = '{{ _("Confirm Check-In") }}';
+                        alertBox.className = 'alert alert-danger mb-3 py-2 text-center';
+                        alertBox.innerText = '{{ _("This link is invalid or has expired.") }}';
+                    }
+                },
+                error: function() {
+                    btn.disabled = false;
+                    btn.innerText = '{{ _("Confirm Check-In") }}';
+                    alertBox.className = 'alert alert-danger mb-3 py-2 text-center';
+                    alertBox.innerText = '{{ _("Unable to complete check-in. Please try again.") }}';
+                }
+            });
+        }
     </script>
     {% else %}
     <div class="card shadow-sm border-0 p-4 p-md-5 bg-white" style="border-radius: 14px;">
@@ -67,22 +94,6 @@
     </div>
 
     <script>
-    // Check if ID and Key are in query params on client-side
-    (function check_url_credentials() {
-        const params = new URLSearchParams(window.location.search);
-        const sId = params.get('id');
-        const token = params.get('key');
-        if (sId && token) {
-            frappe.call({
-                method: "dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant.event_checkin",
-                args: { student_id: sId, token: token },
-                callback: function(r) {
-                    window.location.href = "/my-dream-big?id=" + encodeURIComponent(sId) + "&key=" + encodeURIComponent(token);
-                }
-            });
-        }
-    })();
-
     function handle_event_checkin(e) {
         e.preventDefault();
         var email = document.getElementById('checkin_input').value.trim();
@@ -92,25 +103,17 @@
         if (!email) return;
 
         btn.disabled = true;
-        btn.innerText = '{{ _("Checking in...") }}';
+        btn.innerText = '{{ _("Sending link...") }}';
         alertBox.className = 'alert d-none mb-3 py-2';
 
         frappe.call({
             method: 'dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant.event_checkin_by_email',
             args: { email: email },
             callback: function(r) {
-                if (r.message && r.message.status === 'success') {
-                    alertBox.className = 'alert alert-success mb-3 py-2 text-center';
-                    alertBox.innerText = '{{ _("Checked in successfully! Redirecting...") }}';
-                    setTimeout(function() {
-                        window.location.href = r.message.redirect_url;
-                    }, 800);
-                } else {
-                    btn.disabled = false;
-                    btn.innerText = '{{ _("Check In to Event") }}';
-                    alertBox.className = 'alert alert-danger mb-3 py-2 text-center';
-                    alertBox.innerText = r.message ? r.message.message : '{{ _("Check-in failed. Please check your email.") }}';
-                }
+                btn.disabled = false;
+                btn.innerText = '{{ _("Check In to Event") }}';
+                alertBox.className = 'alert alert-success mb-3 py-2 text-center';
+                alertBox.innerText = (r.message && r.message.message) || '{{ _("If that email is registered, a check-in link has been sent to your inbox.") }}';
             },
             error: function() {
                 btn.disabled = false;

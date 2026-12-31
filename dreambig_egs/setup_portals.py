@@ -13,7 +13,8 @@ def setup():
     participants = frappe.get_all("EGS Student Participant", filters={"access_token": ("is", "not set")}, fields=["name"])
     print(f"Found {len(participants)} participants needing access_token backfill.")
     for p in participants:
-        token = frappe.generate_hash(length=15)
+        from dreambig_egs.api.utils import generate_access_token
+        token = generate_access_token()
         frappe.db.set_value("EGS Student Participant", p.name, "access_token", token)
     frappe.db.commit()
     print("✓ Access tokens backfilled for all existing participants")

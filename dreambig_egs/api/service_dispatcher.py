@@ -3,7 +3,7 @@
 
 import frappe
 from frappe.utils import get_url, now_datetime
-from dreambig_egs.api.utils import portal_api
+from dreambig_egs.api.utils import check_rate_limit, mask_phone, portal_api, require_bot_hmac
 from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant import (
     STAGE_BADGES,
     advance_to_deliver,
@@ -179,7 +179,7 @@ def _format_coordinator_details(coord_name: str, fallback: str = "Auto-matching 
     if meta:
         parts.append(" / ".join(meta))
     if doc.get("contact_number"):
-        parts.append(f"📞 {doc.get('contact_number')}")
+        parts.append(f"📞 {mask_phone(doc.get('contact_number'))}")
     return " — ".join(parts)
 
 
@@ -266,6 +266,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
     :param action_id: Action identifier
     :param for_user: Student ID or email
     """
+    require_bot_hmac()
+
     if not action_id:
         frappe.throw("Parameter 'action_id' is required")
 
@@ -299,6 +301,8 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
         "sf_skill_learning",
     ]
     user_key = (for_user or "").strip()
+    if user_key:
+        check_rate_limit(f"dispatcher:{user_key}", limit=60, window_sec=60)
     student = None
     if user_key:
         student = frappe.db.get_value(
@@ -316,8 +320,7 @@ def get_student_service_details(action_id: str, for_user: str = None) -> dict:
             )
 
     stu_id = student.get("name") if student else ""
-    token = student.get("access_token") if student else ""
-    webapp_url = f"{get_url()}/my-dream-big?id={stu_id}&key={token}" if stu_id else f"{get_url()}/my-dream-big"
+    webapp_url = f"{get_url()}/my-dream-big"
 
     # --- Pending Free-Text Input Handler (Vision Statement / Promise to Self) ---
     if stu_id:

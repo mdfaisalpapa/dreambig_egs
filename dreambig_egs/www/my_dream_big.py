@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from dreambig_egs.api.utils import verify_access_token
 from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant import (
 	get_all_career_pathways,
 	get_effective_5ds_stage,
@@ -72,7 +73,7 @@ def get_context(context):
 		as_dict=True,
 	)
 
-	if not student or student.access_token != access_key:
+	if not student or not verify_access_token(student.access_token, access_key):
 		context.is_valid = False
 		context.error_message = _("Invalid or expired access link. Please verify your link or request a new one.")
 		return
@@ -256,12 +257,9 @@ def get_context(context):
 	context.relevant_peer_forums = relevant_forums
 	context.other_peer_forums = other_forums
 
-	# Calculate current Success Framework score dynamically if not yet set or to ensure freshness
+	# Calculate current Success Framework score dynamically for display (do not write on GET)
 	from dreambig_egs.dreambig_egs.doctype.egs_student_participant.egs_student_participant import calculate_success_framework_score
 	current_sf_score = calculate_success_framework_score(student)
-	if student.get("success_framework_score") != current_sf_score:
-		frappe.db.set_value("EGS Student Participant", student_id, "success_framework_score", current_sf_score, update_modified=False)
-		student["success_framework_score"] = current_sf_score
 	context.success_framework_score = current_sf_score
 
 	# Final chosen goal metadata, dedicated peer forum, and assigned DB coordinator for Stage 3 & 4

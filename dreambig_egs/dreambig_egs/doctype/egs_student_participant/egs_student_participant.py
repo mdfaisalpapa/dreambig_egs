@@ -1,12 +1,20 @@
 # Copyright (c) 2026, Dream Big and contributors
 # For license information, please see license.txt
 
-import random
+import hmac
 import re
+import secrets
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.model.naming import make_autoname
 from frappe.utils import get_url
+from dreambig_egs.api.utils import (
+	check_rate_limit,
+	generate_access_token,
+	get_client_ip,
+	verify_access_token,
+)
 
 CAREER_PATHWAYS = [
 	"path_emp_govt_public",
@@ -34,14 +42,14 @@ CAREER_PATHWAYS = [
 class EGSStudentParticipant(Document):
 	def before_insert(self):
 		if not self.access_token:
-			self.access_token = frappe.generate_hash(length=15)
+			self.access_token = generate_access_token()
 
 	def after_insert(self):
 		self.send_magic_link(is_welcome=True)
 
 	def send_magic_link(self, is_welcome=False):
 		if not self.access_token:
-			self.access_token = frappe.generate_hash(length=15)
+			self.access_token = generate_access_token()
 			self.save(ignore_permissions=True)
 
 		portal_url = f"{get_url()}/my-dream-big?id={self.name}&key={self.access_token}"
@@ -337,26 +345,33 @@ def get_all_career_pathways():
 
 @frappe.whitelist(allow_guest=True)
 def resend_magic_link(email):
-	email = (email or "").strip()
+	email = (email or "").strip().lower()
 	if not email:
 		return {"status": "failed", "message": "Email is required."}
+
+	ip = get_client_ip()
+	check_rate_limit(f"resend_ip:{ip}", limit=10, window_sec=300)
+	check_rate_limit(f"resend_email:{email}", limit=3, window_sec=300)
+
+	generic_msg = "If that email is registered, a secure access link has been sent to your inbox."
 
 	students = frappe.get_all(
 		"EGS Student Participant",
 		filters={"student_email": email},
 		fields=["name"],
+		limit=1,
 	)
 	if not students:
-		return {"status": "failed", "message": "Email not found."}
+		return {"status": "success", "message": generic_msg}
 
 	doc = frappe.get_doc("EGS Student Participant", students[0].name)
-	if not doc.access_token:
-		doc.access_token = frappe.generate_hash(length=15)
-		doc.save(ignore_permissions=True)
+	# Rotate the access token so previously leaked links are invalidated
+	doc.access_token = generate_access_token()
+	doc.save(ignore_permissions=True)
 	doc.send_magic_link()
 	return {
 		"status": "success",
-		"message": "Your secure access link has been emailed to you.",
+		"message": generic_msg,
 	}
 
 
@@ -458,7 +473,7 @@ def send_checkin_confirmation(doc, event=None):
 @frappe.whitelist(allow_guest=True)
 def event_checkin(student_id, token):
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw("Invalid access token", frappe.PermissionError)
 
 	doc, already_checked_in, coupon_issued = process_student_checkin(doc)
@@ -485,30 +500,50 @@ def event_checkin(student_id, token):
 
 @frappe.whitelist(allow_guest=True)
 def event_checkin_by_email(email):
-	email = (email or "").strip()
+	"""
+	Never performs check-in or returns an access key from an unauthenticated email address.
+	Instead, sends the student's secure check-in / dashboard link to their registered email
+	and returns a generic response to prevent email enumeration.
+	"""
+	email = (email or "").strip().lower()
 	if not email:
 		frappe.throw("Email is required")
+
+	ip = get_client_ip()
+	check_rate_limit(f"checkin_email_ip:{ip}", limit=10, window_sec=300)
+	check_rate_limit(f"checkin_email:{email}", limit=3, window_sec=300)
+
+	generic_msg = "If that email is registered, a check-in link has been sent to your inbox."
+
 	students = frappe.get_all(
 		"EGS Student Participant",
 		filters={"student_email": email},
 		fields=["name"],
+		limit=1,
 	)
 	if not students:
-		return {"status": "error", "message": "Email not found. Please register first."}
+		return {"status": "success", "message": generic_msg}
 
 	doc = frappe.get_doc("EGS Student Participant", students[0].name)
 	if not doc.access_token:
-		doc.access_token = frappe.generate_hash(length=15)
+		doc.access_token = generate_access_token()
 		doc.save(ignore_permissions=True)
 
-	doc, already_checked_in, coupon_issued = process_student_checkin(doc)
+	checkin_url = f"{get_url()}/event-checkin?id={doc.name}&key={doc.access_token}"
+	try:
+		frappe.sendmail(
+			recipients=[email],
+			subject="DREAM BIG: Your Event Check-In Link",
+			message=f"<p>Click here to confirm your event check-in: <a href='{checkin_url}'>Confirm Check-In</a></p>",
+			now=True,
+		)
+	except Exception as e:
+		frappe.clear_last_message()
+		frappe.log_error(f"Failed to send check-in email to {email}: {e}", "Event Check-In Sendmail")
 
 	return {
 		"status": "success",
-		"student_id": doc.name,
-		"token": doc.access_token,
-		"coupon_code": getattr(doc, "food_coupon_code", None),
-		"redirect_url": f"/my-dream-big?id={doc.name}&key={doc.access_token}",
+		"message": generic_msg,
 	}
 
 
@@ -519,7 +554,7 @@ def save_career_goals(student_id, token, goals):
 		goals = json.loads(goals)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw("Invalid access token", frappe.PermissionError)
 
 	if doc.event_status != "Checked-In":
@@ -559,7 +594,7 @@ def register_specific_session(student_id, token, session_id):
 		frappe.throw(_("Missing required parameters."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	if not frappe.db.exists("EGS Online Session", session_id):
@@ -614,7 +649,7 @@ def register_ap_sessions(student_id, token):
 		frappe.throw(_("Missing required parameters."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	doc.ap_session_registered = 1
@@ -639,7 +674,7 @@ def register_with_coordinator(student_id, token, career_domain=None, coordinator
 		frappe.throw(_("Missing required parameters."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	if not career_domain and coordinator_id:
@@ -812,7 +847,7 @@ def save_narrowed_goals(student_id, token, goal_1, goal_2=None):
 		frappe.throw(_("Please select at least one front-runner career goal."), frappe.ValidationError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	doc.narrow_goal_1 = goal_1
@@ -885,15 +920,29 @@ def get_courses_by_faculty(faculty):
 
 @frappe.whitelist(allow_guest=True)
 def send_login_credentials(email):
+	email = (email or "").strip().lower()
+	if not email:
+		return {"status": "error", "message": "Email is required."}
+
+	ip = get_client_ip()
+	check_rate_limit(f"login_cred_ip:{ip}", limit=10, window_sec=300)
+	check_rate_limit(f"login_cred_email:{email}", limit=3, window_sec=300)
+
+	generic_msg = "If that email is registered, login credentials have been sent to your inbox."
+
 	student = frappe.get_all("EGS Student Participant", filters={"student_email": email}, limit=1)
 	if not student:
-		return {"status": "error", "message": "Email not registered. Please register first."}
+		return {"status": "success", "message": generic_msg}
 
 	doc = frappe.get_doc("EGS Student Participant", student[0].name)
+	if not doc.access_token:
+		doc.access_token = generate_access_token()
+		doc.save(ignore_permissions=True)
 
-	# Generate 6-digit OTP and store in Redis for 10 minutes
-	otp = str(random.randint(100000, 999999))
+	# Generate cryptographically strong 6-digit OTP and store in Redis for 10 minutes
+	otp = f"{secrets.randbelow(1000000):06d}"
 	frappe.cache().set_value(f"egs_login_otp_{email}", otp, expires_in_sec=600)
+	frappe.cache().delete_value(f"egs_login_otp_attempts_{email}")
 
 	# Construct Magic Link
 	magic_link = f"{get_url()}/my-dream-big?id={doc.name}&key={doc.access_token}"
@@ -907,21 +956,40 @@ def send_login_credentials(email):
 		frappe.clear_last_message()
 		frappe.log_error(f"Failed to send login credentials email to {email}: {e}", "Login Credentials Sendmail")
 
-	return {"status": "success", "message": "Credentials sent!"}
+	return {"status": "success", "message": generic_msg}
 
 
 @frappe.whitelist(allow_guest=True)
 def verify_login_otp(email, otp):
-	cached_otp = frappe.cache().get_value(f"egs_login_otp_{email}")
+	email = (email or "").strip().lower()
+	if not email or not otp:
+		return {"status": "error", "message": "Invalid or expired OTP."}
 
-	if not cached_otp or str(cached_otp.decode("utf-8") if isinstance(cached_otp, bytes) else cached_otp) != str(otp):
+	ip = get_client_ip()
+	check_rate_limit(f"verify_otp_ip:{ip}", limit=20, window_sec=300)
+
+	attempts_key = f"egs_login_otp_attempts_{email}"
+	attempts = int(frappe.cache().get_value(attempts_key) or 0)
+	if attempts >= 5:
+		frappe.cache().delete_value(f"egs_login_otp_{email}")
+		return {"status": "error", "message": "Too many failed attempts. Please request a new OTP."}
+
+	cached_otp = frappe.cache().get_value(f"egs_login_otp_{email}")
+	cached_str = cached_otp.decode("utf-8") if isinstance(cached_otp, bytes) else str(cached_otp or "")
+
+	if not cached_str or not hmac.compare_digest(cached_str, str(otp).strip()):
+		frappe.cache().set_value(attempts_key, attempts + 1, expires_in_sec=600)
 		return {"status": "error", "message": "Invalid or expired OTP."}
 
 	student = frappe.get_all("EGS Student Participant", filters={"student_email": email}, limit=1)
+	if not student:
+		return {"status": "error", "message": "Invalid or expired OTP."}
+
 	doc = frappe.get_doc("EGS Student Participant", student[0].name)
 
-	# Clear OTP from memory after successful use
+	# Clear OTP and attempt counter after successful use
 	frappe.cache().delete_value(f"egs_login_otp_{email}")
+	frappe.cache().delete_value(attempts_key)
 
 	return {
 		"status": "success",
@@ -965,7 +1033,7 @@ def submit_decide_stage(
 		frappe.throw(_("Missing required parameters."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	doc.reload()
@@ -1022,7 +1090,7 @@ def get_student_career_choices(student_id, token):
 		frappe.throw(_("Missing required parameters."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	selected = [c.career_pathway for c in doc.get("top_5_career_goals", []) if c.career_pathway]
@@ -1050,7 +1118,7 @@ def revert_5ds_stage(student_id, reason, token=None):
 		frappe.throw(_("Please provide a reason for changing your career path."))
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if token and doc.access_token != token:
+	if token and not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	doc.reload()
@@ -1101,7 +1169,7 @@ def advance_to_develop(student_id, token):
 		frappe.throw(_("Missing required parameters."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	doc.reload()
@@ -1164,7 +1232,7 @@ def add_egs_commitment(student_id, token, data):
 		frappe.throw(_("Missing required parameters."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	import json
@@ -1233,7 +1301,7 @@ def step_back_stage(student_id, token, target_stage):
 		frappe.throw(_("Missing required parameters."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	doc.reload()
@@ -1326,7 +1394,7 @@ def advance_to_deliver(student_id, token):
 		frappe.throw(_("Missing required parameters."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
-	if doc.access_token != token:
+	if not verify_access_token(doc.access_token, token):
 		frappe.throw(_("Invalid access token."), frappe.PermissionError)
 
 	doc.reload()
@@ -1446,7 +1514,7 @@ def submit_success_framework_eval(student_id, access_key, daily_newspaper=0, rou
 	Updates EGS Student Participant and logs entry in EGS Check-in Log.
 	"""
 	student = frappe.db.get_value("EGS Student Participant", student_id, ["name", "access_token"], as_dict=True)
-	if not student or student.access_token != access_key:
+	if not student or not verify_access_token(student.access_token, access_key):
 		frappe.throw(_("Invalid or expired credentials."), frappe.PermissionError)
 
 	doc = frappe.get_doc("EGS Student Participant", student_id)
@@ -1489,7 +1557,7 @@ def submit_success_framework_eval(student_id, access_key, daily_newspaper=0, rou
 			VALUES (%s, NOW(6), NOW(6), 'Administrator', 'Administrator', 0, 0, %s, %s, NOW(6), %s, %s, %s, %s, %s, %s, %s, %s)
 			""",
 			(
-				f"LOG-{frappe.utils.now()[:4][-2:]}-{random.randint(1000, 9999)}",
+				make_autoname("LOG-.YY.-.####"),
 				student_id,
 				next_round,
 				"On track" if new_score >= 60 else "Stuck",

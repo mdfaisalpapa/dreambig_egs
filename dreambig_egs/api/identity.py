@@ -4,22 +4,25 @@
 import re
 import frappe
 from frappe import _
-from dreambig_egs.api.utils import portal_api
+from dreambig_egs.api.utils import check_rate_limit, portal_api, require_bot_hmac
 
 
 @frappe.whitelist(allow_guest=True)
 @portal_api
-def resolve_chat_user(channel: str, channel_user_id: str, phone_number: str = None) -> dict:
+def resolve_chat_user(channel: str, channel_user_id: str, phone_number: str = None, phone_verified: int = 0) -> dict:
     """
-    Called by universal_chatbot to identify and authenticate incoming messages for Dream Big EGS.
-    If phone_number is provided (e.g. via 1-click Contact Sharing), automatically links
-    and verifies the student participant.
+    Called by the HMAC-authenticated chatbot backend to identify incoming messages for Dream Big EGS.
+    Auto-linking via phone_number is only permitted when phone_verified=1 (i.e. platform-verified
+    contact share). Unauthenticated callers are rejected.
 
     :param channel: 'Telegram' or 'WhatsApp'
     :param channel_user_id: Telegram chat_id or WhatsApp phone number
     :param phone_number: Verified phone number shared by user
+    :param phone_verified: Set to 1 only when verified by the messaging platform
     :return: Clean JSON payload with student profile context or unauthenticated status
     """
+    require_bot_hmac()
+
     if not channel or not channel_user_id:
         return {
             "authenticated": False,
@@ -28,9 +31,10 @@ def resolve_chat_user(channel: str, channel_user_id: str, phone_number: str = No
 
     channel_norm = channel.strip().capitalize()
     user_id_norm = str(channel_user_id).strip()
+    check_rate_limit(f"resolve_chat:{channel_norm}:{user_id_norm}", limit=20, window_sec=60)
 
-    # 1. 1-Click Auto-linking via Shared Phone Number
-    if phone_number:
+    # 1. Auto-linking ONLY when phone ownership is verified by the platform via HMAC-authenticated caller
+    if phone_number and int(phone_verified or 0) == 1:
         clean_phone = "".join(c for c in str(phone_number) if c.isdigit())
         if len(clean_phone) > 10:
             clean_phone = clean_phone[-10:]
@@ -75,26 +79,27 @@ def resolve_chat_user(channel: str, channel_user_id: str, phone_number: str = No
                     frappe.db.commit()
 
     # 2. Lookup existing binding by telegram_chat_id or phone match (for WhatsApp)
+    public_fields = ["name", "student_name", "student_email", "phone_number", "current_5ds_stage", "event_status", "city", "course", "university_college", "final_chosen_career_goal"]
     student_doc = None
     if channel_norm.lower() == "telegram":
         students = frappe.get_all(
             "EGS Student Participant",
             filters={"telegram_chat_id": user_id_norm},
-            fields=["name", "student_name", "student_email", "phone_number", "current_5ds_stage", "event_status", "access_token", "city", "course", "university_college", "final_chosen_career_goal"],
+            fields=public_fields,
             limit=1,
         )
         if students:
             student_doc = students[0]
     elif channel_norm.lower() in ("whatsapp", "wa"):
-        # Match against either incoming user_id or provided phone_number
-        target_phone = str(phone_number or user_id_norm or "")
+        # Match against either incoming user_id or verified phone_number
+        target_phone = str((phone_number if int(phone_verified or 0) == 1 else "") or user_id_norm or "")
         clean_wa = re.sub(r"\D", "", target_phone)
         phone_10 = clean_wa[-10:] if len(clean_wa) >= 10 else clean_wa
         if len(phone_10) >= 10:
             students = frappe.get_all(
                 "EGS Student Participant",
                 filters={"phone_number": ["like", f"%{phone_10}"]},
-                fields=["name", "student_name", "student_email", "phone_number", "current_5ds_stage", "event_status", "access_token", "city", "course", "university_college", "final_chosen_career_goal"],
+                fields=public_fields,
                 limit=1,
             )
             if students:
@@ -112,7 +117,7 @@ def resolve_chat_user(channel: str, channel_user_id: str, phone_number: str = No
             students = frappe.get_all(
                 "EGS Student Participant",
                 filters={"student_email": ci["resident_email"]},
-                fields=["name", "student_name", "student_email", "phone_number", "current_5ds_stage", "event_status", "access_token", "city", "course", "university_college", "final_chosen_career_goal"],
+                fields=public_fields,
                 limit=1,
             )
             if students:
@@ -148,7 +153,10 @@ def resolve_chat_user(channel: str, channel_user_id: str, phone_number: str = No
 def logout_chat_user(channel: str, channel_user_id: str) -> dict:
     """
     Unlinks the chat channel account from any student participant record.
+    Requires HMAC authentication from the trusted chatbot backend.
     """
+    require_bot_hmac()
+
     if not channel or not channel_user_id:
         return {"logged_out": False, "reason": "Missing channel or channel_user_id"}
 

@@ -1,8 +1,11 @@
 # Copyright (c) 2026, Dream Big and contributors
 # For license information, please see license.txt
 
+import hashlib
+import hmac
 import re
 import frappe
+from frappe import _
 from frappe.utils import get_url
 from dreambig_egs.bot_engine.provider import get_messaging_provider
 from dreambig_egs.bot_engine.workflow import (
@@ -21,6 +24,33 @@ def get_registration_url() -> str:
 	return f"{get_url()}/egs-student-participant/new"
 
 
+def _verify_webhook_signature(platform_norm: str) -> None:
+	"""
+	Verify webhook authenticity for Telegram or WhatsApp. Fails closed if secret is unset
+	or the signature header does not match.
+	"""
+	req = getattr(frappe.local, "request", None)
+	if not req:
+		return
+
+	if platform_norm in ("whatsapp", "wa"):
+		secret = frappe.conf.get("whatsapp_app_secret")
+		sig_header = (frappe.get_request_header("X-Hub-Signature-256") or "").strip()
+		if not secret or not sig_header.startswith("sha256="):
+			frappe.throw(_("Invalid webhook signature."), frappe.PermissionError)
+		raw_body = req.get_data() or b""
+		expected = "sha256=" + hmac.new(str(secret).encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+		if not hmac.compare_digest(expected, sig_header.lower()):
+			frappe.throw(_("Invalid webhook signature."), frappe.PermissionError)
+	else:
+		secret = frappe.conf.get("telegram_webhook_secret")
+		token_header = (frappe.get_request_header("X-Telegram-Bot-Api-Secret-Token") or "").strip()
+		if not secret or not token_header:
+			frappe.throw(_("Invalid webhook secret token."), frappe.PermissionError)
+		if not hmac.compare_digest(str(secret), token_header):
+			frappe.throw(_("Invalid webhook secret token."), frappe.PermissionError)
+
+
 @frappe.whitelist(allow_guest=True)
 def bot_webhook(platform="telegram", **kwargs):
 	"""
@@ -29,6 +59,7 @@ def bot_webhook(platform="telegram", **kwargs):
 	and dispatches to the 5Ds Workflow Engine.
 	"""
 	platform_norm = (platform or "telegram").strip().lower()
+	_verify_webhook_signature(platform_norm)
 	platform_label = "WhatsApp" if platform_norm in ("whatsapp", "wa") else "Telegram"
 	provider = get_messaging_provider(platform_norm)
 
